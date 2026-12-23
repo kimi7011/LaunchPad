@@ -1,0 +1,44 @@
+LunchPad  ·  macOS 14+  ·  Apple silicon / Intel
+
+安裝方式請擇一
+
+  1. 供這台 Mac 的所有使用者使用
+     開啟「Install LunchPad.pkg」，依照安裝程式指示完成管理員授權。
+     安裝程式只會安裝 /Applications/LunchPad.app，沒有安裝指令稿。
+
+  2. 手動安裝
+     將 LunchPad 拖到旁邊的 Applications 資料夾。
+
+更新前請先結束舊版。安裝後退出磁碟映像檔，從「應用程式」開啟 LunchPad。
+如需常駐 Dock，請在 Dock 圖像上按右鍵，選擇「選項」中的「保留在 Dock」。
+登入時自動開啟需由每位使用者在 LunchPad 設定中自行啟用。
+
+觸控板與快速鍵
+
+  • 按 ⌘ , 開啟設定，啟用「四指捏合手勢」，或從選單列開啟。
+  • 拇指和另外三指向內捏合以叫出，向外張開以收起。兩指左右滑動翻頁。
+  • 若系統「App」或「顯示桌面」也被觸發，可在「系統設定」→「觸控式軌跡板」
+    →「更多手勢」調整衝突的項目。LunchPad 不會替你修改這些設定。
+  • 四指手勢使用非公開介面，只在本機辨識。預設關閉，系統更新可能影響相容性。
+  • LunchPad 執行期間，按 ⌥ 空白鍵也能叫出或隱藏。
+
+
+Choose one installation method
+
+  1. For everyone on this Mac
+     Open “Install LunchPad.pkg” and follow the prompts to authorize installation.
+     The installer only places LunchPad.app in /Applications. It runs no scripts.
+
+  2. Manual installation
+     Drag LunchPad to the Applications folder in this window.
+
+Quit any previous version before updating. Eject this disk image after installation,
+then open LunchPad from Applications. To keep it handy, right-click its Dock icon
+and choose Options → Keep in Dock. Each user can enable Open at Login in settings.
+
+Press ⌘ , for settings. Enable Four-finger pinch to pinch in with your thumb
+and three fingers to open LunchPad, or spread to hide it. Swipe with two fingers
+to change pages. If Apps or Show Desktop also appears, adjust the conflicting
+gesture in System Settings → Trackpad → More Gestures. This opt-in feature uses
+a private macOS interface that may change. Touch data stays on your Mac.
+While LunchPad is running you can also press ⌥ Space to toggle it.
