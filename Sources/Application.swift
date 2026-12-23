@@ -3,6 +3,7 @@ import Carbon
 
 @main @MainActor
 final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private let updates = Updates()
     private let integration = Integration()
     private let trackpad = Trackpad()
     private var suspended = false
@@ -53,6 +54,9 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard let self, self.showing else { return }
             self.show()
         }
+        updates.beforePrompt = { [weak self] in self?.dismiss(animated: false) }
+        integration.updates = updates
+        updates.start()
         setupMenu()
         integration.start(toggle: { [weak self] in self?.toggle() }, settings: { [weak self] in self?.settings() })
         let workspace = NSWorkspace.shared.notificationCenter
@@ -76,6 +80,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         bar.addItem(item)
         main.addItem(withTitle: tr("關於 LunchPad", "About LunchPad"),
                      action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        main.addItem(withTitle: tr("檢查更新…", "Check for Updates…"), action: #selector(Updates.checkNow), keyEquivalent: "").target = updates
         main.addItem(.separator())
         main.addItem(withTitle: tr("顯示或隱藏 LunchPad", "Show or Hide LunchPad"),
                      action: #selector(toggle), keyEquivalent: "l").target = self

@@ -91,6 +91,11 @@ private final class GlobalShortcut {
 final class Integration: NSObject, NSWindowDelegate {
     var onReset: (() -> Void)?
     var onAppearanceChange: (() -> Void)?
+    weak var updates: Updates?
+    @objc private func toggleChecks(_ sender: NSMenuItem) {
+        defaults.set(sender.state == .on, forKey: "disableUpdateChecks")
+        updateMenu()
+    }
     var onPinchChange: ((Bool) -> Bool)?
     var pinchEnabled: Bool { defaults.bool(forKey: "fourFingerPinch") }
     var columns: Int { preference("columns", in: 5...9, fallback: 7) }
@@ -217,6 +222,10 @@ final class Integration: NSObject, NSWindowDelegate {
                          action: #selector(retryPinch), keyEquivalent: "").target = self
         }
         menu.addItem(.separator())
+        menu.addItem(withTitle: tr("檢查更新…", "Check for Updates…"), action: #selector(Updates.checkNow), keyEquivalent: "").target = updates
+        let automatic = menu.addItem(withTitle: tr("自動檢查更新", "Automatically Check for Updates"), action: #selector(toggleChecks(_:)), keyEquivalent: "")
+        automatic.target = self
+        automatic.state = defaults.bool(forKey: "disableUpdateChecks") ? .off : .on
         menu.addItem(withTitle: tr("設定…", "Settings…"), action: #selector(openSettings), keyEquivalent: ",").target = self
         menu.addItem(withTitle: tr("結束 LunchPad", "Quit LunchPad"), action: #selector(quit), keyEquivalent: "q").target = self
         statusItem?.menu = menu
@@ -509,7 +518,8 @@ final class Integration: NSObject, NSWindowDelegate {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         let name = NSTextField(labelWithString: "LunchPad " + version)
         name.textColor = .secondaryLabelColor
-        row(name, NSButton(title: tr("結束 LunchPad", "Quit LunchPad"), target: self, action: #selector(quit)))
+        let check = NSButton(title: tr("檢查更新…", "Check for Updates…"), target: updates, action: #selector(Updates.checkNow))
+        row(name, NSStackView(views: [check, NSButton(title: tr("結束 LunchPad", "Quit LunchPad"), target: self, action: #selector(quit))]))
 
         refreshPanel()
         let size = NSSize(width: width + 48, height: ceil(stack.fittingSize.height) + 42)

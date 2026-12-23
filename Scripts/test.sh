@@ -14,3 +14,5 @@ for file in Sources/*.swift; do
 done
 xcrun swiftc -swift-version 5 -parse-as-library "${inputs[@]}" Tests/LauncherTests.swift -o build/launcher-tests
 ./build/launcher-tests "$@"
+xcrun swiftc -swift-version 5 -parse-as-library Sources/Updates.swift Sources/Visuals.swift Sources/Catalog.swift Sources/Grid.swift Sources/Layout.swift Tests/UpdateTests.swift -o build/update-tests
+./build/update-tests

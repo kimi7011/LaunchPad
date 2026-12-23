@@ -4,7 +4,17 @@
 
 ## 安裝
 
-更新前請先結束舊版。打開 `LunchPad-1.0.0.dmg` 後，選擇其中一種安裝方式。
+[下載最新正式版 DMG](https://github.com/kimi7011/LunchPad/releases/latest)
+
+## 自動更新
+
+從 1.1.0 起，LunchPad 啟動後及執行期間每小時透過 GitHub 公開 API 檢查正式版。GitHub 會收到一般網路請求，不會收到 App 清單或排列。可從選單列關閉「自動檢查更新」，或在設定按「檢查更新…」。新版提醒會顯示最近三版說明，可選擇立即更新、稍後或略過此版本。
+
+按「立即更新」後，程式會比對 GitHub Release 提供的檔案大小及 SHA-256。安裝在 `/Applications/LunchPad.app` 的版本會開啟 macOS 安裝程式並退出，請完成授權後重新開啟。其他位置請依提示拖曳替換。保留既有排列和設定。校驗無法取代開發者簽章。1.0.0 使用者須先手動安裝一次。
+
+## 首次安裝
+
+更新前請先結束舊版。打開 `LunchPad-1.1.0.dmg` 後，選擇其中一種安裝方式。
 
 - **安裝給這台 Mac 的所有使用者**　打開 `Install LunchPad.pkg`，依指示完成管理員授權。安裝包只會把 `LunchPad.app` 裝到啟動磁碟的 `/Applications`，沒有安裝指令稿或常駐的系統服務。
 - **手動安裝**　將 `LunchPad.app` 拖到視窗內的 `Applications` 資料夾。
@@ -68,7 +78,7 @@ open build/LunchPad.app
 
 ```sh
 ./Scripts/package.sh
-(cd dist && shasum -a 256 -c LunchPad-1.0.0.dmg.sha256)
+(cd dist && shasum -a 256 -c LunchPad-1.1.0.dmg.sha256)
 ```
 
 若要準備開源用的 ZIP，執行 `./Scripts/source.sh`。壓縮檔包含原始碼、測試、授權、說明和打包腳本。
