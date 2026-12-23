@@ -10,7 +10,7 @@ name="LunchPad-$version"
 folder="$work/$name"
 archive="$name-source.zip"
 mkdir -p "$folder"/{Scripts,Resources,Sources,Tests}
-cp -X .gitignore LICENSE README.md "$folder/"
+cp -X .gitignore LICENSE README.md GUIDE.md "$folder/"
 cp -X Scripts/*.sh Scripts/Icon.swift "$folder/Scripts/"
 cp -X Resources/Info.plist Resources/Install.txt "$folder/Resources/"
 cp -X Sources/*.swift "$folder/Sources/"
