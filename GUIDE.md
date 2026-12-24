@@ -6,7 +6,9 @@ LaunchPad 是獨立開發的 Swift／AppKit 啟動台，支援 macOS 14 以上�
 
 1. 結束舊版，下載 [GitHub Releases 的最新 DMG](https://github.com/kimi7011/LaunchPad/releases/latest)。
 2. 要供整台 Mac 共用，請執行 `Install LaunchPad.pkg` 並完成管理員授權。安裝包只會在 `/Applications` 安裝 `LaunchPad.app`，沒有安裝指令稿。也可把 App 拖到 `Applications`。
-3. 退出 DMG 後，從「應用程式」打開 LaunchPad。每個帳號都能在「設定 → 啟動」自行選擇是否登入時打開。
+3. 退出 DMG 後，每個帳號從「應用程式」打開 LaunchPad 一次。2.0.1 起，新安裝會自動登記登入項目並啟用四指或五指捏合。下次登入時會在背景啟動。直接從 DMG 試用不會登記登入項目。
+
+**登入設定**　按 `⌘ ,` 在「啟動」可分別關閉登入項目或手勢。升級自 2.0.0 會保留原設定。若 macOS 要求核准，請在「系統設定 → 一般 → 登入項目與延伸功能」允許 LaunchPad。程式會尊重使用者在系統設定中停用的選擇。[Apple 登入項目說明](https://developer.apple.com/documentation/servicemanagement/smappservice/status-swift.enum/requiresapproval)
 
 **從 1.x 升級**　專案更名後，1.1.0 的下載器仍會尋找舊檔名。請手動安裝一次，在「管理 → 從檔案匯入」選擇舊版資料夾中的 `layout-v1.json`，再確認手勢、快速鍵與登入項目。舊版 App 和設定不會自動移除。
 
@@ -16,11 +18,11 @@ LaunchPad 是獨立開發的 Swift／AppKit 啟動台，支援 macOS 14 以上�
 
 ## 手勢與叫出方式
 
-按 `⌘ ,` 在「啟動」開啟觸控板捏合手勢。預設接受四指或五指，也能單選三指、四指或五指。向內捏合開啟，向外張開收起。緩慢捏合會預覽進度，未達門檻時放開可取消。請讓 LaunchPad 保持執行。
+預設接受四指或五指捏合。按 `⌘ ,` 在「啟動」也能單選三指、四指或五指。向內捏合開啟，向外張開收起。緩慢捏合會預覽進度，未達門檻時放開可取消。請讓 LaunchPad 保持執行。
 
 若同時出現內建的「App」，可在「系統設定 → 觸控式軌跡板 → 更多手勢」關閉「App」，保留「顯示桌面」。也能選不同的手指數量。這些系統選項由使用者控制。[Apple 手勢設定說明](https://support.apple.com/zh-tw/guide/mac-help/mh35869/mac)
 
-全域手勢預設關閉，使用非公開的 `MultitouchSupport` 介面。觸控資料只在本機記憶體中處理。系統更新可能影響相容性，重新連接觸控板後可按「重試」。[手勢實作](Sources/Trackpad.swift) · [觸控資料格式參考](https://github.com/calftrail/TrackMagic/blob/master/MultitouchSupport.h)
+全域手勢使用非公開的 `MultitouchSupport` 介面。觸控資料只在本機記憶體中處理。系統更新可能影響相容性。啟動時若未偵測到觸控板，會再嘗試三次。稍後連接可在設定按「重試」。[手勢實作](Sources/Trackpad.swift) · [觸控資料格式參考](https://github.com/calftrail/TrackMagic/blob/master/MultitouchSupport.h)
 
 | 操作 | 方法 |
 | --- | --- |

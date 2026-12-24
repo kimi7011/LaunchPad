@@ -107,15 +107,20 @@ final class Integration: NSObject, NSWindowDelegate {
         updateMenu()
     }
     var onPinchChange: ((Bool) -> Bool)?
-    var pinchEnabled: Bool { defaults.bool(forKey: "pinchEnabled") }
+    var pinchEnabled: Bool { startup.pinchEnabled }
     var columns: Int { preference("columns", in: 5...9, fallback: 7) }
     var rows: Int { preference("rows", in: 4...7, fallback: 5) }
     var showMenuBarIcon: Bool { !defaults.bool(forKey: "hideMenuBarIcon") }
     var hasVisibleSettings: Bool { panel?.isVisible == true }
 
     let defaults: UserDefaults
-    init(defaults: UserDefaults = .standard) {
+    let startup: Startup
+    private var loginError: String?
+    private let loginHint = NSTextField(labelWithString: "")
+
+    init(defaults: UserDefaults = .standard, loginService: LoginItemService = SMAppService.mainApp) {
         self.defaults = defaults
+        self.startup = Startup(defaults: defaults, service: loginService)
         super.init()
     }
     private var statusMenu: NSMenu?
@@ -181,6 +186,12 @@ final class Integration: NSObject, NSWindowDelegate {
     func start(toggle: @escaping () -> Void, settings: @escaping () -> Void) {
         self.toggle = toggle
         self.settings = settings
+        do {
+            try startup.prepare(appURL: Bundle.main.bundleURL, hasExistingLayout: launcher?.store.snapshot.tiles.isEmpty == false)
+        } catch {
+            loginError = error.localizedDescription
+            NSLog("LaunchPad login item registration failed: %@", error.localizedDescription)
+        }
         if let key = defaults.object(forKey: "shortcutKey") as? Int, (0...127).contains(key),
            let name = defaults.string(forKey: "shortcutTitle") {
             shortcut.choices[customIndex] = .init(title: name, key: key, modifiers: defaults.integer(forKey: "shortcutModifiers"))
@@ -339,7 +350,7 @@ final class Integration: NSObject, NSWindowDelegate {
 
     @objc private func changePinch(_ sender: Any) {
         let enabled = (sender as? NSSwitch).map { $0.state == .on } ?? !pinchEnabled
-        defaults.set(enabled, forKey: "pinchEnabled")
+        startup.pinchEnabled = enabled
         let available = onPinchChange?(enabled) ?? false
         setPinchAvailable(enabled && available)
     }
@@ -367,7 +378,17 @@ final class Integration: NSObject, NSWindowDelegate {
         rowsPicker.selectItem(at: rows - 4)
         dockSwitch.state = showDock ? .on : .off
         menuSwitch.state = showMenuBarIcon ? .on : .off
-        loginSwitch.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        let status = startup.service.status
+        loginSwitch.state = status == .enabled ? .on : .off
+        if status == .enabled { loginError = nil }
+        if status == .requiresApproval {
+            loginHint.stringValue = tr("請在「系統設定 → 一般 → 登入項目與延伸功能」允許 LaunchPad。",
+                                       "Allow LaunchPad in System Settings → General → Login Items & Extensions.")
+        } else {
+            loginHint.stringValue = loginError ?? ""
+        }
+        loginHint.toolTip = loginHint.stringValue
+        loginHint.isHidden = loginHint.stringValue.isEmpty
         countLabel.stringValue = tr("每頁最多 \(columns * rows) 個項目", "Up to \(columns * rows) items per page")
         shortcutHint.textColor = shortcutConflict ? .systemRed : .secondaryLabelColor
         if shortcutConflict {
@@ -402,21 +423,17 @@ final class Integration: NSObject, NSWindowDelegate {
     }
 
     @objc private func changeLogin() {
-        let service = SMAppService.mainApp
+        let enabled = loginSwitch.state == .on
+        loginError = nil
         do {
-            if loginSwitch.state == .on {
-                if service.status != .requiresApproval { try service.register() }
-                if service.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
-            } else {
-                try service.unregister()
-            }
+            try startup.setLoginEnabled(enabled)
         } catch {
-            if service.status == .requiresApproval {
-                SMAppService.openSystemSettingsLoginItems()
-            } else {
+            if startup.service.status != .requiresApproval {
+                loginError = error.localizedDescription
                 alert(title: tr("無法變更登入項目", "Couldn’t Update Login Item"), message: error.localizedDescription)
             }
         }
+        if enabled && startup.service.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
         refreshPanel()
     }
 
@@ -684,6 +701,7 @@ final class Integration: NSObject, NSWindowDelegate {
         row(pinchStatus, NSStackView(views: [retryButton, trackpad]))
         separator()
         switchRow(tr("登入時打開 LaunchPad", "Open LaunchPad at login"), loginSwitch, #selector(changeLogin))
+        note(loginHint)
         switchRow(tr("在 Dock 顯示", "Show in Dock"), dockSwitch, #selector(changeDock))
         switchRow(tr("在選單列顯示", "Show in menu bar"), menuSwitch, #selector(changeMenu))
         toggle("recentDock", tr("Dock 選單只顯示最近開啟", "Only recent apps in Dock menu"))

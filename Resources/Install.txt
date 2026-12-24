@@ -6,8 +6,10 @@ LaunchPad  ·  macOS 14+  ·  Apple silicon / Intel
   安裝包只把 LaunchPad.app 放入 /Applications，沒有安裝指令稿。
 • 拖曳安裝　把 LaunchPad.app 拖到 Applications 資料夾。
 
-退出 DMG 後，從「應用程式」打開 LaunchPad。按 ⌥ 空白鍵切換顯示。
-按 ⌘ , 在「啟動」開啟觸控板捏合手勢。預設支援四指或五指，也可自選。
+退出 DMG 後，每個帳號從「應用程式」打開 LaunchPad 一次。
+新安裝預設啟用登入時自動啟動和四指或五指捏合，2.0.0 升級保留原設定。
+若 macOS 要求核准，請在「系統設定 → 一般 → 登入項目與延伸功能」允許。
+按 ⌥ 空白鍵切換顯示。按 ⌘ , 在「啟動」可以關閉或調整以上功能。
 捏合開啟、張開收起。若內建的「App」同時出現，可在「系統設定」
 →「觸控式軌跡板」→「更多手勢」關閉「App」。手勢使用非公開介面，
 只在本機處理，系統更新可能影響相容性。
@@ -20,8 +22,11 @@ administrator prompts. The package installs only /Applications/LaunchPad.app.
 Alternatively, drag LaunchPad.app to Applications. Eject the DMG, then open
 LaunchPad from Applications. Press ⌥ Space to toggle it.
 
-Press ⌘ , and enable Trackpad pinch in Activation. Use four or five fingers by
-default. Pinch to open, spread to close. If Apps also opens, disable Apps under
+On first launch from Applications, new users get Open at Login and four- or
+five-finger pinch by default. Upgrades from 2.0.0 retain existing settings.
+If macOS asks, allow LaunchPad in System Settings → General → Login Items &
+Extensions. Press ⌘ , to change these options in Activation.
+Pinch to open, spread to close. If Apps also opens, disable Apps under
 System Settings → Trackpad → More Gestures. This optional feature relies on a
 private macOS interface. Touch data stays on this Mac.
 

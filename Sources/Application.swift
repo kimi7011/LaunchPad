@@ -38,7 +38,8 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         integration.onPinchChange = { [weak self] enabled in
             guard let self else { return false }
             self.cancelPreview()
-            if enabled && !self.suspended { return self.trackpad.start(fingers: self.integration.fingers) }
+            self.retryTrackpad?.cancel()
+            if enabled && !self.suspended { return self.connectTrackpad() }
             self.trackpad.stop()
             return !enabled
         }
@@ -76,7 +77,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         for event in [NSWorkspace.screensDidWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
             workspace.addObserver(self, selector: #selector(resume), name: event, object: nil)
         }
-        if integration.pinchEnabled { integration.setPinchAvailable(trackpad.start(fingers: integration.fingers)) }
+        if integration.pinchEnabled { integration.setPinchAvailable(connectTrackpad()) }
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(refreshIcons), name: .NSCalendarDayChanged, object: nil)
         center.addObserver(self, selector: #selector(refreshIcons), name: NSColor.systemColorsDidChangeNotification, object: nil)
@@ -139,15 +140,22 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         refreshTrackpad()
     }
 
-    private func refreshTrackpad() {
+    // Bluetooth trackpads can connect a few seconds after the login item runs.
+    private func connectTrackpad(attempt: Int = 0) -> Bool {
+        if trackpad.start(fingers: integration.fingers) { return true }
+        if attempt < 3 { refreshTrackpad(after: Double(2 << attempt), attempt: attempt + 1) }
+        return false
+    }
+
+    private func refreshTrackpad(after delay: TimeInterval = 0.8, attempt: Int = 0) {
         retryTrackpad?.cancel()
         guard !suspended, integration.pinchEnabled else { return }
         let task = DispatchWorkItem { [weak self] in
             guard let self, !self.suspended, self.integration.pinchEnabled else { return }
-            self.integration.setPinchAvailable(self.trackpad.start(fingers: self.integration.fingers))
+            self.integration.setPinchAvailable(self.connectTrackpad(attempt: attempt))
         }
         retryTrackpad = task
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: task)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: task)
     }
 
     func applicationWillTerminate(_ notification: Notification) {

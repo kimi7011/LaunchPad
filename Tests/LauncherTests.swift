@@ -227,7 +227,7 @@ struct LauncherTests {
         launcher.finish()
 
         let integration = Integration(defaults: defaults)
-        precondition(integration.fingers == [4, 5] && !integration.pinchEnabled)
+        precondition(integration.fingers == [4, 5] && integration.pinchEnabled)
         for (mode, expected) in [(1, Set([3])), (2, Set([5])), (3, Set([4])), (0, Set([4, 5]))] {
             defaults.set(mode, forKey: "fingers")
             precondition(integration.fingers == expected)
