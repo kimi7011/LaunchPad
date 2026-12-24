@@ -22,12 +22,13 @@ private final class GlobalShortcut {
         }
     }
 
-    let choices = [
+    var choices = [
         Choice(title: tr("⌥ 空白鍵", "⌥ Space"), key: kVK_Space, modifiers: optionKey),
         Choice(title: "F4", key: kVK_F4, modifiers: 0),
         Choice(title: tr("⌃⌥ 空白鍵", "⌃⌥ Space"), key: kVK_Space, modifiers: controlKey | optionKey),
         Choice(title: "⌃⌥ L", key: kVK_ANSI_L, modifiers: controlKey | optionKey),
-        Choice(title: "⌥⌘ L", key: kVK_ANSI_L, modifiers: optionKey | cmdKey)
+        Choice(title: "⌥⌘ L", key: kVK_ANSI_L, modifiers: optionKey | cmdKey),
+        Choice(title: tr("自訂…", "Custom…"), key: -1, modifiers: 0)
     ]
     var action: (() -> Void)?
     private(set) var active: Int?
@@ -73,7 +74,7 @@ private final class GlobalShortcut {
         var replacement: EventHotKeyRef?
         if choices.indices.contains(index) {
             let choice = choices[index]
-            guard !choice.isSystemShortcut, installHandler() else { return false }
+            guard (0...127).contains(choice.key), !choice.isSystemShortcut, installHandler() else { return false }
             let id = EventHotKeyID(signature: 0x4C504144, id: UInt32(index))
             guard RegisterEventHotKey(UInt32(choice.key), UInt32(choice.modifiers), id,
                                       GetApplicationEventTarget(), OptionBits(kEventHotKeyExclusive),
@@ -89,6 +90,15 @@ private final class GlobalShortcut {
 
 @MainActor
 final class Integration: NSObject, NSWindowDelegate {
+    weak var launcher: Launcher?
+    var fingers: Set<Int> {
+        switch defaults.integer(forKey: "fingers") {
+        case 1: return [3]
+        case 2: return [5]
+        case 3: return [4]
+        default: return [4, 5]
+        }
+    }
     var onReset: (() -> Void)?
     var onAppearanceChange: (() -> Void)?
     weak var updates: Updates?
@@ -97,13 +107,25 @@ final class Integration: NSObject, NSWindowDelegate {
         updateMenu()
     }
     var onPinchChange: ((Bool) -> Bool)?
-    var pinchEnabled: Bool { defaults.bool(forKey: "fourFingerPinch") }
+    var pinchEnabled: Bool { defaults.bool(forKey: "pinchEnabled") }
     var columns: Int { preference("columns", in: 5...9, fallback: 7) }
     var rows: Int { preference("rows", in: 4...7, fallback: 5) }
     var showMenuBarIcon: Bool { !defaults.bool(forKey: "hideMenuBarIcon") }
     var hasVisibleSettings: Bool { panel?.isVisible == true }
 
-    private let defaults = UserDefaults.standard
+    let defaults: UserDefaults
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        super.init()
+    }
+    private var statusMenu: NSMenu?
+    private var sections: [NSStackView] = []
+    private var preferences = [NSControl]()
+    private let delayField = NSTextField()
+    private let hiddenButton = NSButton()
+    private let foldersButton = NSButton()
+    private let defaultIcon = NSApp.applicationIconImage
+    private var customIndex: Int { shortcut.choices.count - 1 }
     private let shortcut = GlobalShortcut()
     private var toggle: (() -> Void)?
     private var settings: (() -> Void)?
@@ -120,8 +142,8 @@ final class Integration: NSObject, NSWindowDelegate {
     private let pinchStatus = NSTextField(labelWithString: "")
     private var pinchAvailable = false
     private lazy var retryButton = NSButton(title: tr("重試", "Retry"), target: self, action: #selector(retryPinch))
-    private let pinchInstructions = tr("用拇指和另外三指向內捏合以開啟 LunchPad，向外張開以關閉。",
-                                       "Pinch in with your thumb and three fingers to open. Spread to close.")
+    private let pinchInstructions = tr("向內捏合以開啟 LaunchPad，向外張開以關閉。",
+                                       "Pinch to open. Spread to close.")
     private let pinchPrivacy = tr("使用 macOS 非公開介面，觸控資料只在這台 Mac 上處理。",
                                   "Uses a nonpublic macOS interface. Touch data stays on this Mac.")
     private let loginSwitch = NSSwitch()
@@ -159,6 +181,11 @@ final class Integration: NSObject, NSWindowDelegate {
     func start(toggle: @escaping () -> Void, settings: @escaping () -> Void) {
         self.toggle = toggle
         self.settings = settings
+        if let key = defaults.object(forKey: "shortcutKey") as? Int, (0...127).contains(key),
+           let name = defaults.string(forKey: "shortcutTitle") {
+            shortcut.choices[customIndex] = .init(title: name, key: key, modifiers: defaults.integer(forKey: "shortcutModifiers"))
+        }
+        applyIcon()
         shortcut.action = { [weak self] in self?.toggleLauncher() }
         shortcutConflict = !shortcut.select(shortcutIndex)
         let policy: NSApplication.ActivationPolicy = showDock ? .regular : .accessory
@@ -196,20 +223,23 @@ final class Integration: NSObject, NSWindowDelegate {
                 return true
             }
             icon.isTemplate = true
-            icon.accessibilityDescription = "LunchPad"
+            icon.accessibilityDescription = "LaunchPad"
             item.button?.image = icon
-            item.button?.toolTip = "LunchPad"
+            item.button?.toolTip = tr("LaunchPad · 右鍵開啟選單", "LaunchPad · Right-click for options")
+            item.button?.target = self
+            item.button?.action = #selector(statusClicked(_:))
+            item.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
             statusItem = item
         }
         let menu = NSMenu()
-        var label = tr("顯示或隱藏 LunchPad", "Show or Hide LunchPad")
+        var label = tr("顯示或隱藏 LaunchPad", "Show or Hide LaunchPad")
         if let active = shortcut.active { label += "    " + shortcut.choices[active].title }
         menu.addItem(withTitle: label, action: #selector(toggleLauncher), keyEquivalent: "").target = self
         if shortcutConflict {
             menu.addItem(withTitle: tr("快速鍵無法使用", "Shortcut unavailable"), action: nil, keyEquivalent: "")
         }
         menu.addItem(.separator())
-        let pinch = menu.addItem(withTitle: tr("四指捏合手勢", "Four-Finger Pinch"),
+        let pinch = menu.addItem(withTitle: tr("觸控板捏合手勢", "Trackpad Pinch"),
                                  action: #selector(changePinch(_:)), keyEquivalent: "")
         pinch.target = self
         pinch.state = pinchEnabled ? .on : .off
@@ -227,8 +257,14 @@ final class Integration: NSObject, NSWindowDelegate {
         automatic.target = self
         automatic.state = defaults.bool(forKey: "disableUpdateChecks") ? .off : .on
         menu.addItem(withTitle: tr("設定…", "Settings…"), action: #selector(openSettings), keyEquivalent: ",").target = self
-        menu.addItem(withTitle: tr("結束 LunchPad", "Quit LunchPad"), action: #selector(quit), keyEquivalent: "q").target = self
-        statusItem?.menu = menu
+        menu.addItem(withTitle: tr("結束 LaunchPad", "Quit LaunchPad"), action: #selector(quit), keyEquivalent: "q").target = self
+        statusMenu = menu
+    }
+
+    @objc private func statusClicked(_ button: NSStatusBarButton) {
+        if NSApp.currentEvent?.type == .rightMouseDown || NSApp.currentEvent?.modifierFlags.contains(.control) == true {
+            statusMenu?.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY), in: button)
+        } else { toggleLauncher() }
     }
 
     // Check only the current pointer location while explicitly enabled. No event taps.
@@ -303,7 +339,7 @@ final class Integration: NSObject, NSWindowDelegate {
 
     @objc private func changePinch(_ sender: Any) {
         let enabled = (sender as? NSSwitch).map { $0.state == .on } ?? !pinchEnabled
-        defaults.set(enabled, forKey: "fourFingerPinch")
+        defaults.set(enabled, forKey: "pinchEnabled")
         let available = onPinchChange?(enabled) ?? false
         setPinchAvailable(enabled && available)
     }
@@ -322,7 +358,8 @@ final class Integration: NSObject, NSWindowDelegate {
         }
     }
 
-    private func refreshPanel() {
+    func refreshPanel() {
+        refreshOptions()
         refreshPinchStatus()
         shortcutPicker.selectItem(at: shortcutIndex)
         cornerPicker.selectItem(at: corner.rawValue)
@@ -339,13 +376,14 @@ final class Integration: NSObject, NSWindowDelegate {
         } else if shortcut.active == 1 {
             shortcutHint.stringValue = tr("部分鍵盤需同時按住 fn 和 F4。", "On some keyboards, hold Fn while pressing F4.")
         } else {
-            shortcutHint.stringValue = tr("選擇螢幕角落後，將游標停在該處即可顯示或隱藏 LunchPad。",
-                                         "Choose a screen corner and pause there to show or hide LunchPad.")
+            shortcutHint.stringValue = tr("選擇螢幕角落後，將游標停在該處即可顯示或隱藏 LaunchPad。",
+                                         "Choose a screen corner and pause there to show or hide LaunchPad.")
         }
     }
 
     @objc private func changeShortcut() {
         let index = shortcutPicker.indexOfSelectedItem
+        if index == customIndex { recordShortcut(); return }
         if shortcut.select(index) {
             defaults.set(index, forKey: "shortcut")
             shortcutConflict = false
@@ -393,7 +431,7 @@ final class Integration: NSObject, NSWindowDelegate {
         } else {
             refreshPanel()
             alert(title: tr("無法變更 Dock 設定", "Couldn’t Update Dock Icon"),
-                  message: tr("請重新啟動 LunchPad 後再試一次。", "Restart LunchPad and try again."))
+                  message: tr("請重新啟動 LaunchPad 後再試一次。", "Restart LaunchPad and try again."))
         }
     }
 
@@ -409,7 +447,7 @@ final class Integration: NSObject, NSWindowDelegate {
         onAppearanceChange?()
     }
 
-    private func alert(title: String, message: String) {
+    func alert(title: String, message: String) {
         guard let panel else { return }
         let warning = NSAlert()
         warning.messageText = title
@@ -420,9 +458,9 @@ final class Integration: NSObject, NSWindowDelegate {
     @objc private func resetLayout() {
         guard let panel else { return }
         let warning = NSAlert()
-        warning.messageText = tr("要重置 LunchPad 排列嗎？", "Reset LunchPad Layout?")
-        warning.informativeText = tr("這會解散 LunchPad 檔案夾並恢復預設排列，所有 App 都會保留。",
-                                     "This removes LunchPad folders and restores the default order. All apps are kept.")
+        warning.messageText = tr("要重置 LaunchPad 排列嗎？", "Reset LaunchPad Layout?")
+        warning.informativeText = tr("這會解散 LaunchPad 檔案夾並恢復預設排列，所有 App 都會保留。",
+                                     "This removes LaunchPad folders and restores the default order. All apps are kept.")
         warning.addButton(withTitle: tr("取消", "Cancel")).keyEquivalent = "\r"
         warning.addButton(withTitle: tr("重置排列", "Reset Layout")).hasDestructiveAction = true
         warning.beginSheetModal(for: panel) { [weak self] response in
@@ -430,14 +468,154 @@ final class Integration: NSObject, NSWindowDelegate {
         }
     }
 
-    private func makePanel() -> NSWindow {
-        let width: CGFloat = 416
-        let stack = NSStackView()
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 12
-        stack.translatesAutoresizingMaskIntoConstraints = false
+    private func recordShortcut() {
+        let dialog = NSAlert()
+        dialog.messageText = tr("按下新的組合鍵", "Press a new shortcut")
+        dialog.informativeText = tr("請搭配 ⌘、⌃ 或 ⌥，也可以直接按 F1 至 F20。", "Use ⌘, ⌃ or ⌥, or press F1 through F20.")
+        dialog.addButton(withTitle: tr("取消", "Cancel")).keyEquivalent = "\u{1b}"
+        var recorded: GlobalShortcut.Choice?
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { event in
+            guard event.window === dialog.window, !event.isARepeat, Int(event.keyCode) != kVK_Escape else { return event }
+            var flags = 0, title = ""
+            for (mask, flag, symbol) in [(NSEvent.ModifierFlags.control, controlKey, "⌃"), (.option, optionKey, "⌥"),
+                                          (.shift, shiftKey, "⇧"), (.command, cmdKey, "⌘")] where event.modifierFlags.contains(mask) {
+                flags |= flag
+                title += symbol
+            }
+            let chars = event.charactersIgnoringModifiers ?? ""
+            let code = Int(chars.utf16.first ?? 0)
+            if (NSF1FunctionKey...NSF20FunctionKey).contains(code) { title += "F" + String(code - NSF1FunctionKey + 1) }
+            else {
+                guard flags & (controlKey | optionKey | cmdKey) != 0, !chars.isEmpty else { NSSound.beep(); return nil }
+                let labels = [kVK_Space: tr("空白鍵", "Space"), kVK_Return: "↩", kVK_Tab: "⇥",
+                              kVK_UpArrow: "↑", kVK_DownArrow: "↓", kVK_LeftArrow: "←", kVK_RightArrow: "→"]
+                title += labels[Int(event.keyCode)] ?? chars.uppercased()
+            }
+            recorded = .init(title: title, key: Int(event.keyCode), modifiers: flags)
+            NSApp.stopModal(withCode: .OK)
+            return nil
+        }
+        _ = dialog.runModal()
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        defer { refreshPanel(); updateMenu() }
+        guard let choice = recorded else { return }
+        let old = shortcut.choices[customIndex]
+        let replace = shortcut.active == customIndex
+        if replace { _ = shortcut.select(shortcut.choices.count) }
+        shortcut.choices[customIndex] = choice
+        if shortcut.select(customIndex) {
+            defaults.set(choice.key, forKey: "shortcutKey")
+            defaults.set(choice.modifiers, forKey: "shortcutModifiers")
+            defaults.set(choice.title, forKey: "shortcutTitle")
+            defaults.set(customIndex, forKey: "shortcut")
+            shortcutPicker.item(at: customIndex)?.title = choice.title + "…"
+            shortcutConflict = false
+        } else {
+            shortcut.choices[customIndex] = old
+            if replace { shortcutConflict = !shortcut.select(customIndex) }
+            alert(title: tr("無法使用此快速鍵", "Shortcut unavailable"), message: tr("請選擇其他組合。", "Try another combination."))
+        }
+    }
 
+    private func applyIcon() {
+        NSApp.applicationIconImage = defaults.bool(forKey: "rocket") ? AppIcons.rocket() : defaultIcon
+    }
+
+    @objc private func changeSection(_ control: NSSegmentedControl) {
+        for (i, section) in sections.enumerated() { section.isHidden = i != control.selectedSegment }
+    }
+
+    @objc private func optionChanged(_ sender: NSControl) {
+        guard let key = sender.identifier?.rawValue else { return }
+        if let toggle = sender as? NSSwitch { defaults.set(toggle.state == .on, forKey: key) }
+        else if let picker = sender as? NSPopUpButton { defaults.set(picker.indexOfSelectedItem, forKey: key) }
+        else { defaults.set(sender.integerValue, forKey: key) }
+        switch key {
+        case "fingers": if pinchEnabled { retryPinch() }
+        case "rocket": applyIcon()
+        case "order": launcher?.changeOrder(AppOrder(rawValue: defaults.integer(forKey: key)) ?? .manual)
+        case "freePlacement":
+            if defaults.bool(forKey: key) { launcher?.changeOrder(.manual) }
+        case "delay": defaults.set(min(86400, max(1, delayField.integerValue)), forKey: key)
+        default: break
+        }
+        refreshOptions()
+        onAppearanceChange?()
+    }
+
+    private func refreshOptions() {
+        for control in preferences {
+            guard let key = control.identifier?.rawValue else { continue }
+            if let toggle = control as? NSSwitch { toggle.state = defaults.bool(forKey: key) ? .on : .off }
+            else if let picker = control as? NSPopUpButton { picker.selectItem(at: defaults.integer(forKey: key)) }
+            else {
+                let fallback = key == "blur" ? 15 : (key == "delay" ? 60 : 50)
+                control.integerValue = defaults.object(forKey: key) as? Int ?? fallback
+            }
+            switch key {
+            case "delay": control.isEnabled = defaults.integer(forKey: "returnMode") == 2
+            case "blur": control.isEnabled = !defaults.bool(forKey: "glass")
+            case "glassStrength": control.isEnabled = defaults.bool(forKey: "glass")
+            case "coverDock": control.isEnabled = !defaults.bool(forKey: "compactWindow")
+            default: break
+            }
+        }
+        let hidden = launcher?.store.hidden.count ?? 0
+        hiddenButton.title = tr("顯示隱藏的 App", "Unhide Apps") + " (\(hidden))"
+        hiddenButton.isEnabled = hidden > 0
+        let count = defaults.stringArray(forKey: "folders")?.count ?? 0
+        foldersButton.title = tr("移除來源", "Remove Source") + " (\(count))"
+        foldersButton.isEnabled = count > 0
+    }
+
+    func makePanel() -> NSWindow {
+        let width: CGFloat = 438
+        let tabs = NSSegmentedControl(labels: [tr("啟動", "Activation"), tr("瀏覽", "Navigation"),
+            tr("外觀", "Appearance"), tr("管理", "Library")], trackingMode: .selectOne, target: self,
+            action: #selector(changeSection(_:)))
+        tabs.selectedSegment = 0
+        tabs.segmentDistribution = .fillEqually
+        tabs.translatesAutoresizingMaskIntoConstraints = false
+        sections = (0..<tabs.segmentCount).map { index in
+            let section = NSStackView()
+            section.orientation = .vertical
+            section.alignment = .leading
+            section.spacing = 11
+            section.translatesAutoresizingMaskIntoConstraints = false
+            section.isHidden = index != 0
+            return section
+        }
+        var stack = sections[0]
+        func link(_ key: String, to control: NSControl) {
+            control.identifier = NSUserInterfaceItemIdentifier(key)
+            control.target = self
+            control.action = #selector(optionChanged(_:))
+            preferences.append(control)
+        }
+        func option(_ key: String, _ title: String, _ items: [String]) {
+            let picker = NSPopUpButton()
+            picker.addItems(withTitles: items)
+            picker.setAccessibilityLabel(title)
+            picker.widthAnchor.constraint(equalToConstant: 192).isActive = true
+            link(key, to: picker)
+            row(NSTextField(labelWithString: title), picker)
+        }
+        func toggle(_ key: String, _ title: String) {
+            let control = NSSwitch()
+            link(key, to: control)
+            control.setAccessibilityLabel(title)
+            row(NSTextField(labelWithString: title), control)
+        }
+        func slider(_ key: String, _ title: String, _ maximum: Double) {
+            let slider = NSSlider(value: 0, minValue: 0, maxValue: maximum, target: nil, action: nil)
+            slider.setAccessibilityLabel(title)
+            slider.widthAnchor.constraint(equalToConstant: 190).isActive = true
+            link(key, to: slider)
+            row(NSTextField(labelWithString: title), slider)
+        }
+        func button(_ title: String, _ action: Selector) -> NSButton {
+            NSButton(title: title, target: self, action: action)
+        }
         func row(_ leading: NSView, _ trailing: NSView) {
             let line = NSStackView(views: [leading, NSView(), trailing])
             line.distribution = .fill
@@ -479,6 +657,7 @@ final class Integration: NSObject, NSWindowDelegate {
         heading(tr("啟動方式", "Activation"))
         let keyTitle = tr("全域快速鍵", "Global shortcut")
         configure(shortcutPicker, keyTitle, shortcut.choices.map(\.title) + [tr("關閉", "Off")], #selector(changeShortcut))
+        if shortcut.choices[customIndex].key >= 0 { shortcutPicker.item(at: customIndex)?.title += "…" }
         let cornerTitle = tr("螢幕角落", "Hot corner")
         configure(cornerPicker, cornerTitle, Corner.allCases.map(\.title), #selector(changeCorner))
         for picker in [shortcutPicker, cornerPicker] {
@@ -488,7 +667,9 @@ final class Integration: NSObject, NSWindowDelegate {
         row(NSTextField(labelWithString: cornerTitle), cornerPicker)
         note(shortcutHint)
         separator()
-        switchRow(tr("四指捏合手勢", "Four-finger pinch"), pinchSwitch, #selector(changePinch(_:)))
+        switchRow(tr("觸控板捏合手勢", "Trackpad pinch"), pinchSwitch, #selector(changePinch(_:)))
+        option("fingers", tr("手指數量", "Fingers"), [tr("四指或五指", "Four or five"), tr("三指", "Three"),
+            tr("五指", "Five"), tr("四指", "Four")])
         let conflicts = tr("若與「App」或「顯示桌面」衝突，請至「系統設定」→「觸控式軌跡板」→「更多手勢」調整。",
                            "If Apps or Show Desktop also activates, adjust the gestures in System Settings → Trackpad → More Gestures.")
         let details = NSTextField(wrappingLabelWithString: [pinchInstructions, pinchPrivacy, conflicts].joined(separator: "\n"))
@@ -502,9 +683,23 @@ final class Integration: NSObject, NSWindowDelegate {
         pinchStatus.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         row(pinchStatus, NSStackView(views: [retryButton, trackpad]))
         separator()
-        switchRow(tr("登入時打開 LunchPad", "Open LunchPad at login"), loginSwitch, #selector(changeLogin))
+        switchRow(tr("登入時打開 LaunchPad", "Open LaunchPad at login"), loginSwitch, #selector(changeLogin))
         switchRow(tr("在 Dock 顯示", "Show in Dock"), dockSwitch, #selector(changeDock))
         switchRow(tr("在選單列顯示", "Show in menu bar"), menuSwitch, #selector(changeMenu))
+        toggle("recentDock", tr("Dock 選單只顯示最近開啟", "Only recent apps in Dock menu"))
+        stack = sections[1]
+        heading(tr("視窗", "Window"))
+        toggle("compactWindow", tr("小視窗模式", "Compact window"))
+        toggle("coverDock", tr("全螢幕時遮住 Dock", "Cover Dock in full screen"))
+        option("screen", tr("顯示位置", "Display"), [tr("游標所在螢幕", "Pointer"), tr("主螢幕", "Primary"), tr("目前使用的螢幕", "Active")])
+        separator()
+        heading(tr("導覽", "Browsing"))
+        toggle("vertical", tr("垂直捲動", "Vertical scrolling"))
+        option("returnMode", tr("再次開啟時", "When reopening"), [tr("保留上次位置", "Resume"), tr("一律回首頁", "Always go home"), tr("延遲後回首頁", "Go home after delay")])
+        delayField.alignment = .right
+        delayField.widthAnchor.constraint(equalToConstant: 88).isActive = true
+        link("delay", to: delayField)
+        row(NSTextField(labelWithString: tr("回首頁延遲秒數", "Delay in seconds")), delayField)
         separator()
         heading(tr("排列", "Layout"))
         configure(columnsPicker, tr("欄數", "Columns"), (5...9).map { tr("\($0) 欄", "\($0) columns") }, #selector(changeGrid))
@@ -514,28 +709,75 @@ final class Integration: NSObject, NSWindowDelegate {
         countLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         countLabel.textColor = .secondaryLabelColor
         row(countLabel, NSButton(title: tr("重置排列…", "Reset Layout…"), target: self, action: #selector(resetLayout)))
+        toggle("freePlacement", tr("允許留白（自訂排序）", "Allow gaps in custom order"))
+        stack = sections[2]
+        heading(tr("背景", "Background"))
+        toggle("glass", tr("使用玻璃背景", "Use glass instead of wallpaper"))
+        slider("blur", tr("桌布模糊", "Wallpaper blur"), 40)
+        slider("glassStrength", tr("玻璃強度", "Glass strength"), 100)
+        separator()
+        heading(tr("圖像與名稱", "Icons and labels"))
+        toggle("hideAppLabels", tr("隱藏 App 名稱", "Hide app names"))
+        toggle("hideFolderLabels", tr("隱藏檔案夾名稱", "Hide folder names"))
+        toggle("rocket", tr("Dock 使用火箭圖像", "Rocket icon in Dock"))
+        separator()
+        heading(tr("預覽", "Preview"))
+        let sample = NSImageView(image: AppIcons.rocket())
+        sample.imageScaling = .scaleProportionallyUpOrDown
+        sample.widthAnchor.constraint(equalToConstant: 80).isActive = true
+        sample.heightAnchor.constraint(equalToConstant: 80).isActive = true
+        row(NSTextField(labelWithString: tr("火箭樣式", "Rocket style")), sample)
+        stack = sections[3]
+        heading(tr("App 管理", "App management"))
+        option("order", tr("排序方式", "Sort by"), AppOrder.allCases.map(\.title))
+        hiddenButton.target = self
+        hiddenButton.action = #selector(unhide(_:))
+        hiddenButton.bezelStyle = .rounded
+        row(hiddenButton, button(tr("重新排列…", "Rearrange…"), #selector(rearrange(_:))))
+        separator()
+        heading(tr("額外的 App 來源", "Additional app sources"))
+        foldersButton.target = self
+        foldersButton.action = #selector(removeFolder(_:))
+        foldersButton.bezelStyle = .rounded
+        row(button(tr("加入檔案夾…", "Add Folder…"), #selector(addFolder)), foldersButton)
+        separator()
+        heading(tr("版面備份與移轉", "Backup and migration"))
+        row(button(tr("匯入原生 Launchpad…", "Import Apple Launchpad…"), #selector(importNative)),
+            button(tr("從檔案匯入…", "Import File…"), #selector(importFile)))
+        row(button(tr("打開備份位置", "Show Backups"), #selector(showBackups)),
+            button(tr("匯出版面…", "Export Layout…"), #selector(exportFile)))
+        note(NSTextField(labelWithString: tr("支援版面 JSON、原生 db 和部分 LaunchNext 資料庫。", "Accepts layout JSON, native db and some LaunchNext stores.")))
         separator()
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-        let name = NSTextField(labelWithString: "LunchPad " + version)
+        let name = NSTextField(labelWithString: "LaunchPad " + version)
         name.textColor = .secondaryLabelColor
         let check = NSButton(title: tr("檢查更新…", "Check for Updates…"), target: updates, action: #selector(Updates.checkNow))
-        row(name, NSStackView(views: [check, NSButton(title: tr("結束 LunchPad", "Quit LunchPad"), target: self, action: #selector(quit))]))
+        row(name, NSStackView(views: [check, NSButton(title: tr("結束 LaunchPad", "Quit LaunchPad"), target: self, action: #selector(quit))]))
 
         refreshPanel()
-        let size = NSSize(width: width + 48, height: ceil(stack.fittingSize.height) + 42)
+        let height = sections.map { $0.fittingSize.height }.max() ?? 400
+        let size = NSSize(width: width + 48, height: max(480, ceil(height)) + 78)
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        window.title = tr("LunchPad 設定", "LunchPad Settings")
+        window.title = tr("LaunchPad 設定", "LaunchPad Settings")
         window.isReleasedWhenClosed = false
         window.isRestorable = false
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         window.delegate = self
         if let view = window.contentView {
-            view.addSubview(stack)
+            view.addSubview(tabs)
             NSLayoutConstraint.activate([
-                stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
-                stack.topAnchor.constraint(equalTo: view.topAnchor, constant: 18)
+                tabs.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
+                tabs.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
+                tabs.topAnchor.constraint(equalTo: view.topAnchor, constant: 14)
             ])
+            for section in sections {
+                view.addSubview(section)
+                NSLayoutConstraint.activate([
+                    section.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
+                    section.topAnchor.constraint(equalTo: tabs.bottomAnchor, constant: 18)
+                ])
+            }
         }
         window.center()
         return window

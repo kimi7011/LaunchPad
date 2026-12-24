@@ -6,7 +6,7 @@ mkdir -p build dist
 work="$(mktemp -d "$PWD/build/sources.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 version="$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)"
-name="LunchPad-$version"
+name="LaunchPad-$version"
 folder="$work/$name"
 archive="$name-source.zip"
 mkdir -p "$folder"/{Scripts,Resources,Sources,Tests}

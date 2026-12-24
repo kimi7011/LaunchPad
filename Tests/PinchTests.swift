@@ -36,6 +36,22 @@ enum PinchTests {
     }
 
     static func main() {
+        for count in 3...5 {
+            for fingers in [Set([count]), Set([4, 5])] {
+                var detector = PinchDetector(fingers: fingers)
+                var actions = [PinchAction]()
+                var partial = false
+                for i in 0...30 {
+                    let factor: Float = 1 - Float(i) * 0.014
+                    var points = scaled(factor)
+                    points.append(Contact(id: 87, x: 0.5 + 0.25 * factor, y: 0.52 + 0.06 * factor))
+                    if let a = detector.consume(Array(points.prefix(count)), at: Double(i) * 0.015) { actions.append(a) }
+                    if (0.15...0.95).contains(detector.progress) { partial = true }
+                }
+                precondition(actions == (fingers.contains(count) ? [.open] : []))
+                precondition(partial == fingers.contains(count))
+            }
+        }
         normalGestures()
         unevenMovement()
         ignoredMotion()

@@ -11,6 +11,8 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let launcher = Launcher(store: LayoutStore())
     private lazy var panel = LauncherPanel(launcher: launcher)
     private var showing = false
+    private var previewing = false
+    private var previewTimer: Timer?
     private var transition = 0
     private var scanning = false
     private var scanAgain = false
@@ -26,13 +28,17 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let event = NSAppleEventManager.shared().currentAppleEvent
         let atLogin = event?.paramDescriptor(forKeyword: AEKeyword(keyAELaunchedAsLogInItem)) != nil
         panel.delegate = self
+        integration.launcher = launcher
+        launcher.onCheck = { [weak self] in self?.updates.checkNow() }
+        trackpad.onProgress = { [weak self] value in self?.trackProgress(value) }
         launcher.onDismiss = { [weak self] in self?.dismiss() }
         launcher.onSettings = { [weak self] in self?.settings() }
         launcher.onRefresh = { [weak self] in self?.refresh() }
         integration.onReset = { [weak self] in self?.launcher.reset() }
         integration.onPinchChange = { [weak self] enabled in
             guard let self else { return false }
-            if enabled && !self.suspended { return self.trackpad.start() }
+            self.cancelPreview()
+            if enabled && !self.suspended { return self.trackpad.start(fingers: self.integration.fingers) }
             self.trackpad.stop()
             return !enabled
         }
@@ -47,7 +53,9 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     self.show()
                 }
             case .close:
-                if self.showing { self.dismiss() }
+                if self.launcher.inFolder { self.launcher.dismissFolder() }
+                else if self.showing { self.dismiss() }
+                else { self.cancelPreview() }
             }
         }
         integration.onAppearanceChange = { [weak self] in
@@ -68,9 +76,23 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         for event in [NSWorkspace.screensDidWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
             workspace.addObserver(self, selector: #selector(resume), name: event, object: nil)
         }
-        if integration.pinchEnabled { integration.setPinchAvailable(trackpad.start()) }
+        if integration.pinchEnabled { integration.setPinchAvailable(trackpad.start(fingers: integration.fingers)) }
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(refreshIcons), name: .NSCalendarDayChanged, object: nil)
+        center.addObserver(self, selector: #selector(refreshIcons), name: NSColor.systemColorsDidChangeNotification, object: nil)
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(refreshIcons),
+            name: .init("AppleInterfaceThemeChangedNotification"), object: nil)
         if atLogin { refresh() } else { show() }
     }
+
+    @objc private func refreshIcons() {
+        launcher.icons.invalidate()
+        launcher.icons.refreshIfNeeded()
+        launcher.refreshOrder()
+        if showing && launcher.dragging == nil { launcher.render() }
+    }
+
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? { launcher.dockMenu() }
 
     private func setupMenu() {
         let bar = NSMenu()
@@ -78,15 +100,15 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let item = NSMenuItem()
         item.submenu = main
         bar.addItem(item)
-        main.addItem(withTitle: tr("關於 LunchPad", "About LunchPad"),
+        main.addItem(withTitle: tr("關於 LaunchPad", "About LaunchPad"),
                      action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         main.addItem(withTitle: tr("檢查更新…", "Check for Updates…"), action: #selector(Updates.checkNow), keyEquivalent: "").target = updates
         main.addItem(.separator())
-        main.addItem(withTitle: tr("顯示或隱藏 LunchPad", "Show or Hide LunchPad"),
+        main.addItem(withTitle: tr("顯示或隱藏 LaunchPad", "Show or Hide LaunchPad"),
                      action: #selector(toggle), keyEquivalent: "l").target = self
         main.addItem(withTitle: tr("設定…", "Settings…"), action: #selector(settings), keyEquivalent: ",").target = self
         main.addItem(.separator())
-        main.addItem(withTitle: tr("結束 LunchPad", "Quit LunchPad"), action: #selector(NSApp.terminate(_:)), keyEquivalent: "q")
+        main.addItem(withTitle: tr("結束 LaunchPad", "Quit LaunchPad"), action: #selector(NSApp.terminate(_:)), keyEquivalent: "q")
         let edit = NSMenu(title: tr("編輯", "Edit"))
         let editItem = NSMenuItem()
         editItem.submenu = edit
@@ -122,7 +144,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard !suspended, integration.pinchEnabled else { return }
         let task = DispatchWorkItem { [weak self] in
             guard let self, !self.suspended, self.integration.pinchEnabled else { return }
-            self.integration.setPinchAvailable(self.trackpad.start())
+            self.integration.setPinchAvailable(self.trackpad.start(fingers: self.integration.fingers))
         }
         retryTrackpad = task
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: task)
@@ -149,8 +171,9 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func refresh() {
         if scanning { scanAgain = true; return }
         scanning = true
+        let folders = UserDefaults.standard.stringArray(forKey: "folders") ?? []
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let apps = AppCatalog.scan()
+            let apps = AppCatalog.scan(extraFolders: folders)
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.scanning = false
@@ -163,16 +186,78 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    private func configurePanel() -> Bool {
+        let screens = NSScreen.screens
+        let preferred: NSScreen?
+        switch UserDefaults.standard.integer(forKey: "screen") {
+        case 1: preferred = screens.first
+        case 2: preferred = NSScreen.main
+        default: preferred = screens.first { $0.frame.contains(NSEvent.mouseLocation) }
+        }
+        guard let screen = preferred ?? NSScreen.main ?? screens.first else { return false }
+        let safe = screen.visibleFrame
+        var rect = screen.frame
+        if launcher.compactWindow {
+            let width = min(890, safe.width - 24), height = min(590, safe.height - 24)
+            rect = NSRect(x: safe.midX - width/2, y: safe.midY - height/2, width: width, height: height).integral
+        }
+        panel.hasShadow = launcher.compactWindow
+        panel.level = .init(rawValue: Int(CGWindowLevelForKey(.dockWindow)) + (launcher.includeDock ? 1 : -1))
+        panel.setFrame(rect, display: false)
+        launcher.prepare(for: screen, columns: integration.columns, rows: integration.rows)
+        return true
+    }
+
+    private func trackProgress(_ progress: Float) {
+        guard !suspended, !reduceMotion, !launcher.hasModal, !launcher.inFolder, launcher.dragging == nil,
+              launcher.backgroundDrag == nil, NSApp.modalWindow == nil,
+              !NSApp.windows.contains(where: { $0.attachedSheet != nil }) else { return }
+        guard (progress > 0 && !showing) || (progress < 0 && showing) else { cancelPreview(); return }
+        if !showing && !previewing {
+            guard !panel.isVisible, configurePanel() else { return }
+            previewing = true
+            panel.ignoresMouseEvents = true
+            panel.alphaValue = 0
+            panel.orderFrontRegardless()
+        }
+        previewTimer?.invalidate()
+        previewTimer = Timer.scheduledTimer(withTimeInterval: 0.16, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.cancelPreview() }
+        }
+        let fraction = min(0.95, abs(CGFloat(progress)))
+        panel.alphaValue = showing ? 1 - 0.75 * fraction : fraction
+        let scale = 1 + (1 - panel.alphaValue) * 0.12
+        let center = launcher.stage.bounds
+        let t = CATransform3DMakeTranslation(center.midX, center.midY, 0)
+        launcher.stage.layer?.transform = CATransform3DTranslate(CATransform3DScale(t, scale, scale, 1), -center.midX, -center.midY, 0)
+    }
+
+    private func cancelPreview() {
+        previewTimer?.invalidate()
+        previewTimer = nil
+        launcher.stage.layer?.transform = CATransform3DIdentity
+        if previewing {
+            panel.orderOut(nil)
+            panel.ignoresMouseEvents = false
+            previewing = false
+        }
+        if showing { panel.alphaValue = 1 }
+    }
+
     private func show() {
-        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else { return }
+        let wasPreview = previewing
+        if !wasPreview && !configurePanel() { return }
         transition += 1
         showing = true
+        previewing = false
+        previewTimer?.invalidate()
+        previewTimer = nil
+        launcher.stage.layer?.transform = CATransform3DIdentity
+        panel.ignoresMouseEvents = false
         if NSApp.isHidden { NSApp.unhideWithoutActivation() }
-        panel.setFrame(screen.frame, display: false)
-        launcher.prepare(for: screen, columns: integration.columns, rows: integration.rows)
-        panel.alphaValue = reduceMotion ? 1 : 0
+        if !wasPreview { panel.alphaValue = reduceMotion ? 1 : 0 }
         panel.makeKeyAndOrderFront(nil)
-        launcher.ready()
+        launcher.ready(animate: !wasPreview)
         NSAnimationContext.runAnimationGroup { context in
             context.duration = reduceMotion ? 0 : 0.14
             panel.animator().alphaValue = 1
@@ -189,7 +274,11 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func dismiss(animated: Bool = true) {
+        if previewing { cancelPreview() }
         guard showing else { return }
+        previewTimer?.invalidate()
+        previewTimer = nil
+        launcher.stage.layer?.transform = CATransform3DIdentity
         showing = false
         transition += 1
         let token = transition

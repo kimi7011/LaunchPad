@@ -12,10 +12,10 @@ struct Release: Decodable {
     let prerelease: Bool
     let body: String?
     let assets: [Asset]
-    static let project = "https://github.com/kimi7011/LunchPad"
-    static let feed = URL(string: "https://api.github.com/repos/kimi7011/LunchPad/releases?per_page=30")!
+    static let project = "https://github.com/kimi7011/LaunchPad"
+    static let feed = URL(string: "https://api.github.com/repos/kimi7011/LaunchPad/releases?per_page=30")!
     var version: String { String(tag_name.dropFirst()) }
-    var filename: String { "LunchPad-\(version).dmg" }
+    var filename: String { "LaunchPad-\(version).dmg" }
     var url: URL { URL(string: "\(Self.project)/releases/download/\(tag_name)/\(filename)")! }
     var asset: Asset? {
         assets.first { $0.name == filename && $0.size > 0 && $0.size <= 100_000_000 && $0.digest != nil }
@@ -72,7 +72,7 @@ final class Updates: NSObject {
                 guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
                 let list = try Release.stable(data)
                 guard let latest = list.first, latest.newer(than: current) else {
-                    if manual { message(tr("目前已是最新版本", "You’re up to date"), "LunchPad " + current) }
+                    if manual { message(tr("目前已是最新版本", "You’re up to date"), "LaunchPad " + current) }
                     return
                 }
                 guard manual || defaults.string(forKey: "skippedVersion") != latest.version else { return }
@@ -97,7 +97,7 @@ final class Updates: NSObject {
         beforePrompt?()
         NSApp.activate()
         let alert = NSAlert()
-        alert.messageText = tr("有新版 LunchPad 可用", "LunchPad update available")
+        alert.messageText = tr("有新版 LaunchPad 可用", "LaunchPad update available")
         alert.informativeText = "\(current) → \(release.version)\n" + tr(
             "下載並驗證後會開啟安裝程式，請依提示完成安裝。", "After verification, follow the installer prompts to finish updating.")
         let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 355, height: 164))
@@ -126,7 +126,7 @@ final class Updates: NSObject {
         guard !downloading else { return }
         downloading = true
         let progress = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 320, height: 66), styleMask: [.titled], backing: .buffered, defer: false)
-        progress.title = tr("正在下載並驗證 LunchPad…", "Downloading and verifying LunchPad…")
+        progress.title = tr("正在下載並驗證 LaunchPad…", "Downloading and verifying LaunchPad…")
         let bar = NSProgressIndicator(frame: NSRect(x: 20, y: 22, width: 280, height: 20))
         bar.isIndeterminate = true
         progress.contentView?.addSubview(bar)
@@ -138,12 +138,12 @@ final class Updates: NSObject {
             do {
                 let target = try await Self.prepare(release)
                 progress.orderOut(nil)
-                if Bundle.main.bundleURL.path == "/Applications/LunchPad.app" {
+                if Bundle.main.bundleURL.path == "/Applications/LaunchPad.app" {
                     guard NSWorkspace.shared.open(target) else { throw URLError(.cannotOpenFile) }
                     NSApp.terminate(nil)
                 } else {
-                    NSWorkspace.shared.activateFileViewerSelecting([target.deletingLastPathComponent().appendingPathComponent("LunchPad.app")])
-                    message(tr("新版已就緒", "Update ready"), tr("結束 LunchPad 後，請將新版拖到原安裝位置並重新開啟。", "Quit LunchPad, replace your existing copy with the new app, then reopen it."))
+                    NSWorkspace.shared.activateFileViewerSelecting([target.deletingLastPathComponent().appendingPathComponent("LaunchPad.app")])
+                    message(tr("新版已就緒", "Update ready"), tr("結束 LaunchPad 後，請將新版拖到原安裝位置並重新開啟。", "Quit LaunchPad, replace your existing copy with the new app, then reopen it."))
                 }
             } catch {
                 progress.orderOut(nil)
@@ -164,13 +164,13 @@ final class Updates: NSObject {
         let image = dir.appendingPathComponent(release.filename)
         try FileManager.default.moveItem(at: file, to: image)
         defer { try? FileManager.default.removeItem(at: dir) }
-        let mount = FileManager.default.temporaryDirectory.appendingPathComponent("LunchPad-" + UUID().uuidString)
+        let mount = FileManager.default.temporaryDirectory.appendingPathComponent("LaunchPad-" + UUID().uuidString)
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
         process.arguments = ["attach", "-readonly", "-nobrowse", "-mountpoint", mount.path, image.path]
         try process.run()
         process.waitUntilExit()
-        let pkg = mount.appendingPathComponent("Install LunchPad.pkg")
+        let pkg = mount.appendingPathComponent("Install LaunchPad.pkg")
         guard process.terminationStatus == 0, FileManager.default.fileExists(atPath: pkg.path) else { throw URLError(.cannotOpenFile) }
         return pkg
     }

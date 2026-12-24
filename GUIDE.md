@@ -1,133 +1,73 @@
-# LunchPad 詳細指南
+# LaunchPad 使用指南
 
-在 macOS 26 及後續版本上，透過全螢幕圖像格線、搜尋、分頁和檔案夾，找回熟悉的 Launchpad 操作方式。LunchPad 以 Swift 和 AppKit 撰寫，提供繁體中文與英文介面。最低系統版本為 macOS 14，同一份 App 支援 Apple 晶片和 Intel 處理器。
+LaunchPad 是獨立開發的 Swift／AppKit 啟動台，支援 macOS 14 以上、Apple 晶片和 Intel，提供繁體中文與英文介面。
 
-## 安裝
+## 安裝與更新
 
-[下載最新正式版 DMG](https://github.com/kimi7011/LunchPad/releases/latest)
+1. 結束舊版，下載 [GitHub Releases 的最新 DMG](https://github.com/kimi7011/LaunchPad/releases/latest)。
+2. 要供整台 Mac 共用，請執行 `Install LaunchPad.pkg` 並完成管理員授權。安裝包只會在 `/Applications` 安裝 `LaunchPad.app`，沒有安裝指令稿。也可把 App 拖到 `Applications`。
+3. 退出 DMG 後，從「應用程式」打開 LaunchPad。每個帳號都能在「設定 → 啟動」自行選擇是否登入時打開。
 
-## 自動更新
+**從 1.x 升級**　專案更名後，1.1.0 的下載器仍會尋找舊檔名。請手動安裝一次，在「管理 → 從檔案匯入」選擇舊版資料夾中的 `layout-v1.json`，再確認手勢、快速鍵與登入項目。舊版 App 和設定不會自動移除。
 
-從 1.1.0 起，LunchPad 啟動後及執行期間每小時透過 GitHub 公開 API 檢查正式版。GitHub 會收到一般網路請求，不會收到 App 清單或排列。可從選單列關閉「自動檢查更新」，或在設定按「檢查更新…」。新版提醒會顯示最近三版說明，可選擇立即更新、稍後或略過此版本。
+**簽章**　公開版本使用臨時 App 簽章，安裝包未簽署，未經 Apple 公證。macOS 可能會阻擋開啟。下載頁提供 SHA-256 供核對，也可以自行建置。
 
-按「立即更新」後，程式會比對 GitHub Release 提供的檔案大小及 SHA-256。安裝在 `/Applications/LunchPad.app` 的版本會開啟 macOS 安裝程式並退出，請完成授權後重新開啟。其他位置請依提示拖曳替換。保留既有排列和設定。校驗無法取代開發者簽章。1.0.0 使用者須先手動安裝一次。
+啟動後與執行期間每小時透過 GitHub 檢查正式版。可右鍵點選選單列圖像，關閉自動檢查或手動檢查。選擇更新後會核對檔案大小和 GitHub 提供的 SHA-256，掛載 DMG，並開啟安裝程式或顯示拖曳位置。雜湊核對無法取代開發者簽章。
 
-## 首次安裝
+## 手勢與叫出方式
 
-更新前請先結束舊版。打開 下載的 DMG 後，選擇其中一種安裝方式。
+按 `⌘ ,` 在「啟動」開啟觸控板捏合手勢。預設接受四指或五指，也能單選三指、四指或五指。向內捏合開啟，向外張開收起。緩慢捏合會預覽進度，未達門檻時放開可取消。請讓 LaunchPad 保持執行。
 
-- **安裝給這台 Mac 的所有使用者**　打開 `Install LunchPad.pkg`，依指示完成管理員授權。安裝包只會把 `LunchPad.app` 裝到啟動磁碟的 `/Applications`，沒有安裝指令稿或常駐的系統服務。
-- **手動安裝**　將 `LunchPad.app` 拖到視窗內的 `Applications` 資料夾。
+若同時出現內建的「App」，可在「系統設定 → 觸控式軌跡板 → 更多手勢」關閉「App」，保留「顯示桌面」。也能選不同的手指數量。這些系統選項由使用者控制。[Apple 手勢設定說明](https://support.apple.com/zh-tw/guide/mac-help/mh35869/mac)
 
-退出磁碟映像檔，從「應用程式」打開 LunchPad。若要固定在 Dock，請在圖像上按右鍵，選擇「選項」→「保留在 Dock」。每位使用者都可以在 LunchPad 設定中個別開啟「登入時打開 LunchPad」。
+全域手勢預設關閉，使用非公開的 `MultitouchSupport` 介面。觸控資料只在本機記憶體中處理。系統更新可能影響相容性，重新連接觸控板後可按「重試」。[手勢實作](Sources/Trackpad.swift) · [觸控資料格式參考](https://github.com/calftrail/TrackMagic/blob/master/MultitouchSupport.h)
 
-> 本機預設建置使用臨時簽章，安裝包未簽署，兩者都未經 Apple 公證。macOS 可能會阻擋下載的檔案。請先確認來源與發布者提供的 SHA-256，或自行檢閱原始碼並在 Mac 上建置。
-
-## 觸控式軌跡板
-
-1. 打開 LunchPad，按 `⌘ ,`，開啟「四指捏合手勢」。也可以從選單列開啟。此功能預設關閉。
-2. 等設定畫面顯示「已連接觸控式軌跡板」。用拇指和另外三根手指向內捏合，即可從其他 App 叫出 LunchPad。放開後再用四指向外張開即可收起。使用期間請讓 LunchPad 保持執行。
-3. 在格線或檔案夾上用兩指左右滑動可翻頁，兩指向外張開可返回上一層。這兩項操作不需要啟用四指手勢。
-
-如果「App」或「顯示桌面」同時出現，請到「系統設定」→「觸控式軌跡板」→「更多手勢」，關閉與你使用方式衝突的系統手勢。[Apple 的手勢說明](https://support.apple.com/zh-tw/102482)提供各項設定的示範。LunchPad 不會代你更改系統設定。連接外接觸控板後若偵測不到，請在設定按「重試」或重新開關四指手勢。
-
-全域四指辨識使用 macOS 的非公開 `MultitouchSupport` 介面，系統更新後可能需要調整。只有開啟此選項時才註冊觸控回呼。程式在記憶體內計算四指間距與方向，不保存或上傳觸控紀錄。若介面無法使用，仍可透過 Dock、選單列、熱點角落或快速鍵叫出。開發者可在 [Trackpad.swift](Sources/Trackpad.swift) 查看載入和釋放方式，以及[資料格式參考](https://github.com/calftrail/TrackMagic/blob/master/MultitouchSupport.h)。
-
-## 日常操作
-
-| 想做的事 | 操作 |
+| 操作 | 方法 |
 | --- | --- |
-| 顯示或隱藏 | LunchPad 執行期間按 `⌥ 空白鍵`，或點選選單列圖像 |
-| 搜尋與開啟 | 直接輸入名稱，使用方向鍵或 `Tab` 選取，按 `Return` 開啟。可用 `⌘ F` 聚焦搜尋欄 |
-| 翻頁 | 在觸控式軌跡板左右滑動、捲動滑鼠滾輪、按一下頁面圓點，或用 `⌘ ←`、`⌘ →` |
-| 在 Finder 中顯示 | 按住 `⌘` 點一下 App，或選取 App 後按 `⌘ Return` |
-| 調整順序 | 拖到圖像之間的插入線。移到頁面邊緣停留一下即可跨頁 |
-| 建立與整理檔案夾 | 將 App 拖到另一個 App 中央。可在檔案夾內拖曳排序、編輯名稱，或把圖像拖到檔案夾外 |
-| 整理 App | 長按圖像、按住 `⌥`，或在圖像上按右鍵選擇「整理 App」 |
-| 重新掃描 | 按 `⌘ R`，或在空白處按右鍵選擇「重新掃描 App」 |
-| 返回或離開 | `Esc` 逐步離開整理、檔案夾或搜尋。用 `⌘ W` 隱藏，用 `⌘ Q` 結束 |
-| 開啟設定 | 按 `⌘ ,`，或從選單列開啟「設定」 |
+| 顯示或隱藏 | `⌥ 空白鍵`、Dock、選單列圖像或自訂螢幕角落。可改快速鍵或選 F4，部分鍵盤需按 fn + F4 |
+| 快速開啟 | 右鍵點 Dock 圖像，預設依名稱列出 App，也可只顯示最近使用的 App |
+| 搜尋 | 直接輸入名稱、別名、拼音、首字母或多個關鍵字。方向鍵和 `Tab` 選取，`Return` 打開 |
+| 在 Finder 顯示 | 右鍵選取，或按 `⌘ Return` |
+| 翻頁 | 兩指滑動、滾輪、滑鼠側鍵、拖曳空白處、按頁面圓點或 `⌘ ← / →` |
+| 返回 | `Esc` 取消拖曳、選取或搜尋，離開檔案夾或收起面板。`⌘ W` 隱藏，`⌘ Q` 結束 |
 
-**丟到垃圾桶會移除實際的 App。** 只有直接安裝在 `/Applications` 或 `~/Applications`、含 Mac App Store 收據的第三方 App 才可能顯示移除選項。確認對話框會列出檔案路徑。單純整理頁面請用拖曳，想重新開始則可在設定中選擇「重置排列」，保留所有 App。
+## 瀏覽與整理
 
-格線預設每頁 7 欄、5 列，可調成 5 到 9 欄、4 到 7 列。若快速鍵與其他 App 衝突，可改用其他組合或 F4，部分鍵盤需同時按住 fn。也能指定螢幕角落，將游標停在該處即可顯示或隱藏。
+- 「瀏覽」可切換全螢幕、小視窗、垂直捲動以及顯示螢幕。可記住上次位置、一律回首頁或指定幾秒後回首頁。全螢幕可遮住 Dock，不改變系統 Dock 設定。
+- 格線可設 5 至 9 欄、4 至 7 列。「外觀」可調整桌布模糊或玻璃強度、分別隱藏 App 和檔案夾名稱，以及切換 Dock 火箭圖像。macOS 26 起使用原生玻璃元件。圖像由系統提供，深色和透明效果依系統與個別 App 而異。
+- 在空白處按右鍵切換排序或瀏覽方式。「管理」提供名稱、加入日期、最近開啟、使用頻率與圖像顏色排序。切回「自訂」可取回手動順序。使用記錄來自可取得的系統索引及本機開啟記錄。
+- 「重新排列」會先備份，再改寫自訂排列。可將檔案夾置前、置後、解散全部，或清除空格。自訂模式下拖到插入線排序，啟用「允許留白」可自由擺放。拖到頁面邊緣停留可跨頁，最後一頁右側可新增分頁。
+- 把 App 拖到另一個圖像中央可建立檔案夾或合併。按標題改名，拖出可移除成員。按住 `⌘` 點選或框選多個項目，再拖曳或按右鍵。單一 App 可拖到 Dock。
+- 右鍵設定別名或隱藏。清空別名可恢復原名。在「管理」可找回隱藏項目，並加入或移除額外掃描目錄。按 `⌘ R` 重新掃描。
+- **解除安裝會將實際 App 移到垃圾桶。** 僅適用於 `/Applications` 或 `~/Applications` 第一層符合條件的第三方 App。確認前會顯示路徑。相關檔案預設不勾選，僅列出使用者資源庫中符合套件識別碼的部分項目。使用中、有多份 App 或無法辨識時會略過清理。請先檢查是否含需要保留的資料。
 
-## 整合範圍與隱私
+## 版面備份與匯入
 
-- LunchPad 是獨立的第三方 App。安裝後保留系統內建的「App」與 Spotlight 功能，不修改 Dock 排列、系統檔案或系統快速鍵。不會匯入舊版 Launchpad 的排列，也不會同步「螢幕使用時間」的圖示狀態或遊戲控制器導覽。
-- 掃描範圍包括 `/System/Applications`、`/Applications`、`~/Applications`，另會檢查 Safari 與「鑰匙圈存取」的系統路徑。相同套件識別碼只列一次。隱藏檔、深層子目錄、部分輔助程式和其他磁碟上的 App 可能不會顯示。
-- 名稱、圖像與搜尋都在本機處理。程式會讀取可用的本機桌布檔來產生模糊背景，無法讀取時顯示漸層。無須螢幕錄製權限。只有啟用螢幕角落時才會定期檢查游標位置。
-- 程式沒有遙測或帳號服務。每位使用者的排列儲存在 `~/Library/Application Support/LunchPad/layout-v1.json`。暫時掃描不到的 App 會隱藏並保留原有位置。偏好設定交由 macOS 的 `UserDefaults` 儲存。
+「管理」可匯出 JSON，包含格線、排列、檔案夾、隱藏清單與別名。匯入時會先列出符合數量，確認後備份原版面。原生資料庫以唯讀方式開啟，無法找到時可從檔案匯入。
 
-## 移除
+| 格式 | 支援範圍 |
+| --- | --- |
+| LaunchPad JSON | 1.x 排列與 2.x 版面備份 |
+| Apple Launchpad | 仍存在的本機資料庫或備份的 `db`，依目前格線還原頁面及檔案夾 |
+| LaunchNext | 部分含 `ZPAGEENTRYDATA` 的 `Data.store`，依 App 路徑比對。已用模擬資料測試，其他結構可能無法匯入 |
 
-先在設定中關閉「登入時打開 LunchPad」，結束程式，再將 `/Applications/LunchPad.app` 丟到垃圾桶。這會移除所有使用者共用的 App。若有多位使用者，請各自在自己的帳號中關閉登入項目。
+不支援未公開的 LaunchOS 專屬備份。匯入前可先調整格線並連接外接磁碟。備份可能含本機路徑，分享前請檢查。
 
-若要一併清除個人排列，可在 Finder 按 `⇧ ⌘ G` 前往 `~/Library/Application Support/`，把 `LunchPad` 資料夾移到垃圾桶。若要清除個人偏好設定，請在結束程式後執行 `defaults delete io.github.lunchpad.LunchPad`。保留這些資料可供日後重新安裝使用。
+本機版面存於 `~/Library/Application Support/LaunchPad/layout-v2.json`。偏好設定屬於各自的 macOS 帳號。掃描 `/System/Applications`、`/Applications`、`~/Applications`、指定目錄及部分系統工具，依實際路徑去重，略過套件內巢狀 App。暫時離線的 App 會保留資料。更新檢查不傳送 App 清單、搜尋內容或排列。
 
-## 從原始碼建置
+如需移除 LaunchPad，先關閉登入項目並退出，再把 App 移到垃圾桶。若曾關閉系統手勢，可在「更多手勢」恢復。保留個人資料夾可供日後重新安裝使用。
 
-在 macOS 上安裝 Xcode 26 或同版 Command Line Tools。此專案以 Swift 6.2 編譯器的 Swift 5 語言模式及 macOS 26.2 SDK 測試。建置使用 Apple 提供的工具，不需要下載第三方套件。以下指令從專案根目錄執行。
+## 建置與測試
+
+使用 Xcode 26 或同版 Command Line Tools，在登入圖形桌面的 Mac 上執行。無第三方套件依賴。
 
 ```sh
+./Scripts/test.sh
 ./Scripts/build.sh
-open build/LunchPad.app
-```
-
-若要同時產生 Universal App、安裝包、DMG 與校驗檔，執行以下指令。安裝包放在 DMG 內。
-
-```sh
 ./Scripts/package.sh
-(cd dist && shasum -a 256 -c LunchPad-1.1.0.dmg.sha256)
+./Scripts/source.sh
 ```
 
-若要準備開源用的 ZIP，執行 `./Scripts/source.sh`。壓縮檔包含原始碼、測試、授權、說明和打包腳本。
+測試使用暫存排列，另會讀取本機 App 清單。損毀檔案復原測試會產生一次預期的讀取錯誤訊息。`./Scripts/test.sh --preview` 會在 `build/` 產生本機畫面，這些圖片不會進入發行檔。通用 App 位於 `build/`，DMG 與原始碼 ZIP 位於 `dist/`。有開發者憑證時，可設定 `APP_SIGN_IDENTITY`、`PKG_SIGN_IDENTITY` 和 `NOTARY_PROFILE` 進行簽署及公證。
 
-版本號與最低系統版本在 `Resources/Info.plist`。調整版本號後請將校驗檔名一起換成對應版本。
-
-### 對外發布
-
-以自己的名義發行前，請將 `Resources/Info.plist` 的 `CFBundleIdentifier` 從範例值 `io.github.lunchpad.LunchPad` 改成自己管理的識別碼，並更新移除說明。打包指令會以這個值產生安裝包和映像檔的識別碼。
-
-| 環境變數 | 用途 |
-| --- | --- |
-| `APP_SIGN_IDENTITY` | 鑰匙圈中的 Developer ID Application 簽署身分，用於 App 與 DMG |
-| `PKG_SIGN_IDENTITY` | 鑰匙圈中的 Developer ID Installer 簽署身分，用於安裝包 |
-| `NOTARY_PROFILE` | 已用 `xcrun notarytool` 儲存在鑰匙圈的認證設定名稱 |
-
-如已備妥兩種簽署身分與公證設定，將下方範例換成自己的值。請勿將私鑰或認證資料提交到版本庫。
-
-```sh
-export APP_SIGN_IDENTITY='Developer ID Application: Your Name (TEAMID)'
-export PKG_SIGN_IDENTITY='Developer ID Installer: Your Name (TEAMID)'
-export NOTARY_PROFILE='lunchpad-release'
-./Scripts/package.sh
-```
-
-指定 `NOTARY_PROFILE` 後，打包指令會將 App、安裝包和 DMG 分別送交 Apple 公證，等待結果並附加和驗證公證票證。省略這個變數即跳過公證。發布時請一起提供 `dist/` 中的 DMG 和 SHA-256 校驗檔。
-
-## 測試
-
-執行 `./Scripts/test.sh` 可檢查資料模型、模擬觸控輸入，以及 AppKit 視窗中的搜尋、翻頁、拖放與排列。需登入圖形桌面，測試採用暫存排列檔。加上 `--preview` 可在 `build/` 產生含本機 App 名稱和桌布的預覽圖。這些檔案不會放入 DMG 或原始碼壓縮檔。
-
-模型測試會在暫存目錄建立測試資料，涵蓋掃描、移動、檔案夾、儲存和載入排列、部分掃描及損毀檔案復原。損毀測試會刻意觸發一次讀取失敗的記錄。加上 `--installed` 可再檢查本機安裝的 App 與中英文搜尋資料。
-
-```sh
-mkdir -p build
-swiftc Sources/Catalog.swift Sources/Layout.swift Tests/ModelTests.swift -o build/model-tests
-./build/model-tests
-./build/model-tests --installed
-```
-
-### 發布前手動檢查
-
-- [ ] 在測試帳號安裝 DMG 內的 PKG，退出映像檔，再從「應用程式」開啟。另用乾淨環境檢查拖曳安裝。
-- [ ] 測試快速鍵、選單列、Dock、螢幕角落和登入項目。切換不同螢幕後再次測試。
-- [ ] 在內建和外接觸控板上測試四指捏合、四指張開、兩指滑動，以及喚醒後再次使用。確認兩指縮放與四指平移不會叫出 LunchPad。
-- [ ] 用「計算機」和 `Calculator` 搜尋同一個 App，測試輸入法選字、開啟及在 Finder 中顯示。
-- [ ] 建立檔案夾、重新命名、跨頁移動、移出 App，再重新啟動確認排列有保留。
-- [ ] 測試快速鍵衝突、取消移除確認視窗，以及「減少動態效果」開啟時的操作。
-
-## 授權
-
-程式碼採用 [MIT 授權條款](LICENSE)。LunchPad 為獨立專案，與 Apple 無隸屬關係。畫面上的 App 圖像由使用者 Mac 上已安裝的應用程式提供。
+原始碼採 [MIT 授權](LICENSE)。功能設計參考 [LaunchOS 功能頁](https://launchosapp.com/zh-TW/features/)，版面讀取參考 [LaunchNext 資料結構](https://github.com/RoversX/LaunchNext/blob/main/LaunchNext/AppStore.swift)。本專案與 Apple、LaunchOS 或 LaunchNext 無隸屬關係。

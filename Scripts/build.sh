@@ -7,7 +7,7 @@ umask 022
 mkdir -p build
 work="$(mktemp -d "$PWD/build/compile.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
-bundle="$work/LunchPad.app"
+bundle="$work/LaunchPad.app"
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
 
 plutil -lint Resources/Info.plist
@@ -19,12 +19,12 @@ cp -X LICENSE "$bundle/Contents/Resources/LICENSE"
 
 sdk="$(xcrun --sdk macosx --show-sdk-path)"
 for arch in arm64 x86_64; do
-    echo "Compiling LunchPad for $arch"
+    echo "Compiling LaunchPad for $arch"
     xcrun swiftc -sdk "$sdk" -target "$arch-apple-macosx$minimum" \
-        -swift-version 5 -parse-as-library -module-name LunchPad \
+        -swift-version 5 -parse-as-library -module-name LaunchPad \
         -O -whole-module-optimization Sources/*.swift -o "$work/$arch"
 done
-binary="$bundle/Contents/MacOS/LunchPad"
+binary="$bundle/Contents/MacOS/LaunchPad"
 xcrun lipo -create "$work/arm64" "$work/x86_64" -output "$binary"
 xcrun lipo "$binary" -verify_arch arm64 x86_64
 
@@ -36,8 +36,8 @@ fi
 codesign --verify --strict --all-architectures --verbose=2 "$bundle"
 
 # Publish only after both builds and the signature check succeeded.
-if [[ -e build/LunchPad.app || -L build/LunchPad.app ]]; then
-    mv build/LunchPad.app "$work/previous.app"
+if [[ -e build/LaunchPad.app || -L build/LaunchPad.app ]]; then
+    mv build/LaunchPad.app "$work/previous.app"
 fi
-mv "$bundle" build/LunchPad.app
-echo "Built build/LunchPad.app"
+mv "$bundle" build/LaunchPad.app
+echo "Built build/LaunchPad.app"

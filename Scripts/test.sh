@@ -4,6 +4,8 @@ cd "$(dirname "$0")/.."
 mkdir -p build
 xcrun swiftc -swift-version 5 Sources/Catalog.swift Sources/Layout.swift Tests/ModelTests.swift -o build/model-tests
 ./build/model-tests --installed
+xcrun swiftc -swift-version 5 Sources/Catalog.swift Sources/Layout.swift Sources/LayoutImport.swift Tests/LibraryTests.swift -o build/library-tests
+./build/library-tests
 xcrun swiftc -swift-version 5 Sources/PinchDetector.swift Tests/PinchTests.swift -o build/pinch-tests
 ./build/pinch-tests
 xcrun swiftc -swift-version 5 Sources/Trackpad.swift Sources/PinchDetector.swift Tests/FrameTests.swift -o build/frame-tests

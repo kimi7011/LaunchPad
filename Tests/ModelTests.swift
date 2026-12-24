@@ -46,6 +46,10 @@ enum ModelTests {
         let catalog = AppCatalog.scan(roots: [root, root])
         precondition(catalog.map(\.id) == ["org.example.other", "org.example.app"])
         precondition(catalog[1].keywords.contains("example"))
+        try makeApp("Second copy", id: "org.example.app")
+        let distinct = AppCatalog.scan(roots: [root, root])
+        precondition(distinct.count == 3 && Set(distinct.map(\.id)).count == 3)
+        precondition(distinct.filter { $0.bundleID == "org.example.app" }.count == 2)
     }
 
     private static func editing(file: URL) throws {

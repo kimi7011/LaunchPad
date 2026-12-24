@@ -3,6 +3,15 @@ import AppKit
 /// Coordinates are in screen-local points, with the origin at the top left.
 final class Launcher: Canvas, NSTextFieldDelegate {
     let wallpaper = Wallpaper()
+    let glass = GlassBackground()
+    let stream = NSScrollView()
+    let defaults: UserDefaults
+    var ordered: [Tile]?
+    var marked = Set<String>()
+    var restoreScroll: CGFloat?
+    var lastOffset: CGFloat = 0
+    var backgroundDrag: BackgroundDrag?
+    var onCheck: (() -> Void)?
     let stage = Canvas()
     let search = SearchBar()
     let home = Canvas()
@@ -40,25 +49,32 @@ final class Launcher: Canvas, NSTextFieldDelegate {
     var metrics: GridMetrics { inFolder ? folderMetrics : homeMetrics }
     var tiles: [Tile] {
         if let folder { return folder.appIDs.map(Tile.app) }
-        return results ?? store.tiles
+        return results ?? ordered ?? store.tiles
     }
     var page: Int {
         get { inFolder ? folderPage : homePage }
         set { if inFolder { folderPage = newValue } else { homePage = newValue } }
     }
-    var pages: Int { max(1, (tiles.count + metrics.capacity - 1) / metrics.capacity) }
-    var start: Int { page * metrics.capacity }
+    var pageCount: Int { max(1, (tiles.count + metrics.capacity - 1) / metrics.capacity) }
+    var pages: Int { pageCount + (dragging?.extraPage == true && !inFolder ? 1 : 0) }
+    var start: Int { vertical ? 0 : page * metrics.capacity }
     var viewport: Canvas { inFolder ? folderGrid : home }
     var dots: PageDots { inFolder ? folderDots : homeDots }
-    var currentGrid: Canvas? { viewport.subviews.last as? Canvas }
+    var currentGrid: Canvas? { vertical ? stream.documentView as? Canvas : viewport.subviews.last as? Canvas }
     var cells: [TileView] { currentGrid?.subviews.compactMap { $0 as? TileView } ?? [] }
     var renaming: Bool { folderTitle.currentEditor() != nil }
 
-    init(store: LayoutStore) {
+    init(store: LayoutStore, defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         self.store = store
         super.init()
         addSubview(wallpaper)
+        addSubview(glass)
         addSubview(stage)
+        layer?.masksToBounds = true
+        layer?.cornerCurve = .continuous
+        lastHomePage = max(0, defaults.integer(forKey: "page"))
+        lastOffset = CGFloat(defaults.double(forKey: "offset"))
         stage.addSubview(home)
         stage.addSubview(search)
         stage.addSubview(homeDots)
@@ -111,13 +127,32 @@ final class Launcher: Canvas, NSTextFieldDelegate {
         self.columns = columns
         self.rows = rows
         wallpaper.frame = bounds
-        wallpaper.load(for: screen)
+        let useGlass = defaults.bool(forKey: "glass")
+        wallpaper.isHidden = useGlass
+        glass.isHidden = !useGlass
+        layer?.cornerRadius = compactWindow ? 30 : 0
+        glass.frame = bounds
+        let intensity = defaults.object(forKey: "glassStrength") as? Int ?? 50
+        if useGlass { glass.configure(strength: intensity, compact: compactWindow) }
+        if !useGlass { wallpaper.load(for: screen, blur: defaults.object(forKey: "blur") as? Int ?? 15) }
+        icons.refreshIfNeeded()
+        refreshOrder()
+        let mode = defaults.integer(forKey: "returnMode")
+        let delay = max(1, defaults.object(forKey: "delay") as? Int ?? 60)
+        if mode == 1 || (mode == 2 && Date().timeIntervalSince1970 - defaults.double(forKey: "closed") > Double(delay)) {
+            lastHomePage = 0
+            lastOffset = 0
+        }
+        restoreScroll = lastOffset
+        results = nil
         stage.frame = bounds
         shade.frame = bounds
         let screenRect = screen.frame
-        let safe = screen.visibleFrame.offsetBy(dx: -screenRect.minX, dy: -screenRect.minY)
-        let top = max(bounds.height * 0.051, max(screen.safeAreaInsets.top, bounds.height - safe.maxY) + 11)
-        let bottom = bounds.height - max(safe.minY, 38) - 3
+        var safe = compactWindow || includeDock ? bounds : screen.visibleFrame.offsetBy(dx: -screenRect.minX, dy: -screenRect.minY)
+        let maxWidth = min(2000, CGFloat(columns) * 260)
+        if safe.width > maxWidth { safe = safe.insetBy(dx: (safe.width - maxWidth) / 2, dy: 0) }
+        let top = compactWindow ? 21 : max(bounds.height * 0.051, max(screen.safeAreaInsets.top, bounds.height - safe.maxY) + 11)
+        let bottom = bounds.height - (compactWindow ? 10 : max(safe.minY, 38) + 3)
         let w = max(188, min(258, safe.width * 0.16))
         search.frame = NSRect(x: safe.midX - w/2, y: top, width: w, height: 25).integral
         let inset = floor(safe.width * 0.062)
@@ -139,14 +174,20 @@ final class Launcher: Canvas, NSTextFieldDelegate {
         search.reset()
     }
 
-    func ready() {
+    func ready(animate: Bool = true) {
         window?.makeFirstResponder(search.field)
         search.update()
-        stage.appear()
+        if animate { stage.appear() }
     }
 
     func finish() {
         cancelDrag()
+        endBackgroundDrag(cancel: true)
+        marked.removeAll()
+        if results == nil && defaults.bool(forKey: "vertical") { lastOffset = stream.documentVisibleRect.minY }
+        defaults.set(lastHomePage, forKey: "page")
+        defaults.set(Double(lastOffset), forKey: "offset")
+        defaults.set(Date().timeIntervalSince1970, forKey: "closed")
         isEditing = false
         optionDown = false
         dismissFolder(redraw: false)
@@ -154,13 +195,19 @@ final class Launcher: Canvas, NSTextFieldDelegate {
     }
 
     func updateApps(_ fresh: [AppRecord]) {
-        guard dragging == nil, !hasModal, !fresh.isEmpty else { return }
+        guard dragging == nil, backgroundDrag == nil, !hasModal, !fresh.isEmpty else { return }
         if records.count == fresh.count, zip(records, fresh).allSatisfy({
-            $0.id == $1.id && $0.name == $1.name && $0.url == $1.url
+            $0.id == $1.id && $0.name == $1.name && $0.url == $1.url && $0.lastUsed == $1.lastUsed && $0.uses == $1.uses && $0.added == $1.added
         }) { return }
+        let firstLoad = records.isEmpty
         records = fresh
         apps = Dictionary(uniqueKeysWithValues: fresh.map { ($0.id, $0) })
         store.reconcile(fresh)
+        refreshOrder()
+        if firstLoad && results == nil {
+            homePage = lastHomePage
+            restoreScroll = lastOffset
+        }
         if inFolder && folder == nil { dismissFolder(redraw: false) }
         if results != nil { filter() } else { render() }
     }
@@ -169,6 +216,11 @@ final class Launcher: Canvas, NSTextFieldDelegate {
         dismissFolder(redraw: false)
         store.reset(records)
         homePage = 0
+        lastHomePage = 0
+        restoreScroll = 0
+        marked.removeAll()
+        order = .manual
+        refreshOrder()
         search.reset()
     }
 
@@ -185,25 +237,24 @@ final class Launcher: Canvas, NSTextFieldDelegate {
 
     func filter() {
         let query = search.field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        marked.removeAll()
         if query.isEmpty {
+            if results != nil { restoreScroll = lastOffset }
             results = nil
             selection = nil
-            homePage = min(lastHomePage, max(0, (store.tiles.count - 1) / homeMetrics.capacity))
+            homePage = min(lastHomePage, max(0, (tiles.count - 1) / homeMetrics.capacity))
         } else {
-            if results == nil { lastHomePage = homePage }
-            isEditing = false
-            let q = query.folding(options: [.caseInsensitive, .widthInsensitive, .diacriticInsensitive], locale: .current)
-            let words = q.split(whereSeparator: { $0.isWhitespace }).map(String.init)
-            let matches = records.filter { app in words.allSatisfy { app.keywords.contains($0) } }
-            func rank(_ a: AppRecord) -> Int {
-                let name = a.name.lowercased()
-                if name == q { return 0 }
-                if name.hasPrefix(q) { return 1 }
-                if a.url.deletingPathExtension().lastPathComponent.lowercased().hasPrefix(q) { return 2 }
-                if name.contains(q) { return 3 }
-                return 4
+            if results == nil {
+                lastHomePage = homePage
+                if vertical { lastOffset = stream.documentVisibleRect.minY }
             }
-            results = matches.sorted { rank($0) < rank($1) }.map { .app($0.id) }
+            isEditing = false
+            let words = SearchText.fold(query).split(whereSeparator: { $0.isWhitespace }).map(String.init)
+            let matches = visibleRecords.compactMap { app -> (AppRecord, Int)? in
+                guard let score = app.score(words, alias: store.aliases[app.id]) else { return nil }
+                return (app, score)
+            }.sorted { $0.1 < $1.1 }
+            results = matches.map { .app($0.0.id) }
             homePage = 0
             selection = matches.isEmpty ? nil : 0
         }
@@ -213,10 +264,11 @@ final class Launcher: Canvas, NSTextFieldDelegate {
 
     func makeCell(_ tile: Tile) -> TileView {
         let app = apps[tile.id]
-        let label = tile.title ?? app?.name ?? ""
+        let label = tile.title ?? app.map(store.name) ?? ""
         let images = tile.appIDs.prefix(9).compactMap { apps[$0] }.map { icons.get($0) }
         let cell = TileView(tile: tile, label: label, images: images, metrics: metrics,
                             canRemove: app.map(canTrash) ?? false)
+        cell.showsLabel = !defaults.bool(forKey: tile.isFolder ? "hideFolderLabels" : "hideAppLabels")
         cell.onPress = { [weak self] in self?.open(tile) }
         cell.onMouse = { [weak self, weak cell] event, remove in
             guard let self, let cell else { return }
@@ -227,17 +279,22 @@ final class Launcher: Canvas, NSTextFieldDelegate {
             if let cell { self?.contextMenu(cell, event) }
         }
         cell.jiggle = editing
-        if dragging?.ghost != nil && tile.id == dragging?.item.tile.id { cell.alphaValue = 0.25 }
+        if dragging?.ghost != nil && dragging?.ids.contains(tile.id) == true { cell.alphaValue = 0.25 }
         return cell
     }
 
     func makeGrid(_ number: Int) -> Canvas {
         let grid = Canvas()
         grid.frame = viewport.bounds
-        let first = number * metrics.capacity
-        for (i, tile) in tiles.dropFirst(first).prefix(metrics.capacity).enumerated() {
+        let first = vertical ? 0 : number * metrics.capacity
+        if vertical {
+            let lineCount = (tiles.count + columns - 1) / columns
+            grid.frame.size.height = max(grid.bounds.height, ceil(CGFloat(lineCount) * metrics.height))
+        }
+        for (i, tile) in tiles.dropFirst(first).prefix(vertical ? tiles.count : metrics.capacity).enumerated() where !tile.isSpace {
             let cell = makeCell(tile)
-            cell.selected = first + i == selection
+            cell.slot = first + i
+            cell.selected = cell.slot == selection || marked.contains(tile.id)
             cell.frame = metrics.cell(i)
             grid.addSubview(cell)
         }
@@ -247,15 +304,20 @@ final class Launcher: Canvas, NSTextFieldDelegate {
     func render() {
         scroll = ScrollState()
         page = min(pages - 1, max(0, page))
-        viewport.subviews = [makeGrid(page)]
+        if vertical { renderStream(makeGrid(0)) }
+        else {
+            if !inFolder { stream.documentView = nil }
+            viewport.subviews = [makeGrid(page)]
+        }
         updateChrome()
     }
 
     func updateChrome() {
-        if !inFolder && results == nil { lastHomePage = homePage }
+        if !inFolder && results == nil && !records.isEmpty && dragging == nil { lastHomePage = homePage }
         let center = inFolder ? NSPoint(x: folderBox.bounds.midX, y: folderGrid.frame.maxY + 12)
                              : NSPoint(x: home.frame.midX, y: home.frame.maxY + 15)
         dots.configure(pages: pages, page: page, center: center)
+        if vertical { dots.isHidden = true }
         message.isHidden = !tiles.isEmpty
         message.stringValue = records.isEmpty ? tr("正在載入…", "Loading…") : tr("找不到結果", "No Results")
     }
@@ -266,6 +328,7 @@ final class Launcher: Canvas, NSTextFieldDelegate {
 
     func showFolder(_ tile: Tile, rename: Bool = false) {
         guard tile.isFolder, !inFolder else { return }
+        marked.removeAll()
         selection = nil
         cells.forEach { $0.selected = false }
         backdrop.soften(cells, over: home)
@@ -303,16 +366,18 @@ final class Launcher: Canvas, NSTextFieldDelegate {
         selection = nil
         folderGrid.subviews = []
         search.update()
-        if redraw { render() }
+        if redraw {
+            refreshOrder()
+            render()
+            if dragging == nil { home.appear(from: 1.025, duration: 0.14) }
+        }
     }
 
     override var acceptsFirstResponder: Bool { true }
 
     override func mouseDown(with event: NSEvent) {
         if renaming { window?.makeFirstResponder(self); return }
-        if isEditing { isEditing = false; return }
-        if inFolder {
-            if !folderBox.frame.contains(convert(event.locationInWindow, from: nil)) { dismissFolder() }
-        } else { onDismiss?() }
+        if event.modifierFlags.contains(.control) { rightMouseDown(with: event); return }
+        startBackgroundDrag(event)
     }
 }

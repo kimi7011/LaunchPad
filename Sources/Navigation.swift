@@ -12,7 +12,7 @@ final class LauncherPanel: NSPanel {
     init(launcher: Launcher) {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         contentView = launcher
-        title = "LunchPad"
+        title = "LaunchPad"
         backgroundColor = .clear
         isOpaque = false
         hasShadow = false
@@ -34,6 +34,12 @@ final class LauncherPanel: NSPanel {
                 if launcher.handleKey(event) { return }
             case .flagsChanged:
                 launcher.optionDown = event.modifierFlags.contains(.option)
+            case .leftMouseDragged where launcher.backgroundDrag != nil:
+                launcher.moveBackgroundDrag(event); return
+            case .leftMouseUp where launcher.backgroundDrag != nil:
+                launcher.endBackgroundDrag(cancel: false); return
+            case .otherMouseDown where event.buttonNumber == 3 || event.buttonNumber == 4:
+                launcher.pageBy(event.buttonNumber == 3 ? -1 : 1); return
             case .leftMouseDragged where launcher.dragging != nil:
                 launcher.drag(event); return
             case .leftMouseUp where launcher.dragging != nil:
@@ -77,6 +83,10 @@ extension Launcher {
         let key = Int(event.keyCode)
         let cmd = event.modifierFlags.contains(.command)
         if (window?.firstResponder as? NSTextView)?.hasMarkedText() == true { return false }
+        if backgroundDrag != nil {
+            if key == kVK_Escape { endBackgroundDrag(cancel: true) }
+            return true
+        }
         if dragging != nil {
             if key == kVK_Escape { cancelDrag() }
             return true
@@ -94,12 +104,16 @@ extension Launcher {
             case kVK_ANSI_Comma: onSettings?()
             case kVK_ANSI_Q: NSApp.terminate(nil)
             case kVK_ANSI_W: onDismiss?()
-            case kVK_ANSI_R: onRefresh?()
+            case kVK_ANSI_R: icons.invalidate(); render(); onRefresh?()
+            case kVK_ANSI_A where search.empty:
+                marked = Set(tiles.filter { !$0.isSpace }.map(\.id))
+                selection = nil
+                updateSelection()
             case kVK_ANSI_F:
                 if inFolder { dismissFolder() }
                 search.field.selectText(nil)
-            case kVK_RightArrow: go(to: page + 1)
-            case kVK_LeftArrow: go(to: page - 1)
+            case kVK_RightArrow: pageBy(1)
+            case kVK_LeftArrow: pageBy(-1)
             case kVK_Return, kVK_ANSI_KeypadEnter:
                 if let selection, tiles.indices.contains(selection), let app = apps[tiles[selection].id] { reveal(app) }
             default: return false
@@ -108,7 +122,8 @@ extension Launcher {
         }
         switch key {
         case kVK_Escape:
-            if isEditing { isEditing = false }
+            if !marked.isEmpty { marked.removeAll(); updateSelection() }
+            else if isEditing { isEditing = false }
             else if inFolder { dismissFolder() }
             else if !search.empty { search.reset() }
             else { onDismiss?() }
@@ -117,13 +132,17 @@ extension Launcher {
         case kVK_UpArrow: navigate(-metrics.columns)
         case kVK_DownArrow: navigate(metrics.columns)
         case kVK_Tab: navigate(event.modifierFlags.contains(.shift) ? -1 : 1)
-        case kVK_PageUp: go(to: page - 1)
-        case kVK_PageDown: go(to: page + 1)
+        case kVK_PageUp: pageBy(-1)
+        case kVK_PageDown: pageBy(1)
         case kVK_Home: go(to: 0)
         case kVK_End: go(to: pages - 1)
         case kVK_Return, kVK_ANSI_KeypadEnter:
-            if let selection, tiles.indices.contains(selection) { open(tiles[selection]) }
-            else if tiles.indices.contains(start) { open(tiles[start]) }
+            if let index = selection ?? tiles.indices.dropFirst(start).first(where: { !tiles[$0].isSpace }),
+               tiles.indices.contains(index) {
+                let tile = tiles[index]
+                open(tile)
+                if tile.isFolder && inFolder { selection = 0; updateSelection() }
+            }
         case kVK_Delete, kVK_ForwardDelete:
             if editing, let selection, tiles.indices.contains(selection), let app = apps[tiles[selection].id] {
                 askToTrash(app)
@@ -140,30 +159,51 @@ extension Launcher {
     }
 
     func navigate(_ step: Int) {
-        guard !tiles.isEmpty else { return }
-        let index = selection.map { max(0, min(tiles.count - 1, $0 + step)) } ?? start
+        let items = tiles
+        guard !items.isEmpty else { return }
+        marked.removeAll()
+        let origin = selection ?? start
+        var index = selection == nil ? start : max(0, min(items.count - 1, origin + step))
+        let direction = selection == nil || step > 0 ? 1 : -1
+        while items.indices.contains(index) && items[index].isSpace { index += direction }
+        guard items.indices.contains(index) else { return }
         let destination = index / metrics.capacity
-        if destination != page { go(to: destination) }
+        if !vertical && destination != page { go(to: destination) }
         selection = index
-        for (i, cell) in cells.enumerated() { cell.selected = start + i == index }
-        if let cell = cells.first(where: { $0.selected }) {
-            NSAccessibility.post(element: cell, notification: .focusedUIElementChanged)
+        updateSelection()
+    }
+
+    func pageBy(_ step: Int) {
+        if vertical {
+            scrollStream(to: stream.documentVisibleRect.minY + CGFloat(step) * stream.contentSize.height)
+        } else {
+            go(to: page + step)
         }
+        if let state = dragging, state.ghost != nil { updateTarget(state) }
     }
 
     func wheel(_ event: NSEvent) {
-        guard dragging == nil, pages > 1, event.momentumPhase.isEmpty else { return }
+        if vertical {
+            stream.scrollWheel(with: event)
+            if let state = dragging, state.ghost != nil { updateTarget(state) }
+            return
+        }
+        guard pages > 1, event.momentumPhase.isEmpty else { return }
         let horizontal = abs(event.scrollingDeltaX) >= abs(event.scrollingDeltaY)
         let dx = -(horizontal ? event.scrollingDeltaX : event.scrollingDeltaY)
-        if !event.hasPreciseScrollingDeltas || event.phase.isEmpty {
+        if !event.hasPreciseScrollingDeltas || event.phase.isEmpty || dragging != nil {
             if abs(dx) > 0 && event.timestamp - scroll.lastStep > 0.29 {
-                go(to: page + (dx > 0 ? 1 : -1))
+                pageBy(dx > 0 ? 1 : -1)
                 scroll.lastStep = event.timestamp
             }
             return
         }
 
         if event.phase.contains(.began) { stopScroll() }
+        pan(dx, finished: !event.phase.intersection([.ended, .cancelled]).isEmpty, cancelled: event.phase.contains(.cancelled))
+    }
+
+    func pan(_ dx: CGFloat, finished: Bool, cancelled: Bool) {
         scroll.delta += dx
         let direction = scroll.delta > 0 ? 1 : -1
         let canGo = (0..<pages).contains(page + direction)
@@ -184,9 +224,9 @@ extension Launcher {
             scroll.current?.setFrameOrigin(NSPoint(x: offset, y: 0))
             scroll.adjacent?.setFrameOrigin(NSPoint(x: offset + CGFloat(direction) * viewport.bounds.width, y: 0))
         }
-        if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
+        if finished {
             let enough = distance > min(65, viewport.bounds.width * 0.07)
-            if !event.phase.contains(.cancelled) && enough && canGo { go(to: page + direction) }
+            if !cancelled && enough && canGo { go(to: page + direction) }
             else { stopScroll() }
         }
     }
@@ -203,6 +243,7 @@ extension Launcher {
     }
 
     func go(to next: Int) {
+        if vertical { scrollStream(to: CGFloat(next) * stream.contentSize.height); return }
         guard (0..<pages).contains(next), next != page else { return }
         let dir = CGFloat(next > page ? 1 : -1)
         let travel = viewport.bounds.width * dir
@@ -218,7 +259,7 @@ extension Launcher {
             new.setFrameOrigin(NSPoint(x: travel, y: 0))
             viewport.addSubview(new)
         }
-        for (i, cell) in cells.enumerated() { cell.selected = start + i == selection }
+        updateSelection()
         if let old { slide(old, to: -travel, remove: true) }
         slide(new, to: 0, remove: false)
     }

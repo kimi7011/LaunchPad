@@ -16,9 +16,9 @@ struct GridMetrics {
                width: width, height: height).integral
     }
 
-    func index(at p: NSPoint) -> Int {
+    func index(at p: NSPoint, continuous: Bool = false) -> Int {
         let col = min(columns - 1, max(0, Int((p.x - area.minX) / width)))
-        let row = min(rows - 1, max(0, Int((p.y - area.minY) / height)))
+        let row = min(continuous ? 50000 : rows - 1, max(0, Int((p.y - area.minY) / height)))
         return col + row * columns
     }
 }
@@ -29,6 +29,8 @@ final class TileView: Canvas {
     let images: [NSImage]
     let metrics: GridMetrics
     let canRemove: Bool
+    var slot = 0
+    var showsLabel = true
     var selected = false { didSet { needsDisplay = true } }
     var dropTarget = false { didSet { needsDisplay = true } }
     var onPress: (() -> Void)?
@@ -39,6 +41,7 @@ final class TileView: Canvas {
             if jiggle && !reduceMotion {
                 let anim = CAKeyframeAnimation(keyPath: "transform.rotation.z")
                 anim.values = [-0.018, 0.018, -0.018]
+                anim.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 120, preferred: 120)
                 anim.duration = Double.random(in: 0.21...0.27)
                 anim.repeatCount = .infinity
                 layer?.add(anim, forKey: "jiggle")
@@ -62,7 +65,7 @@ final class TileView: Canvas {
 
     var iconRect: NSRect {
         let s = metrics.iconSize
-        return NSRect(x: (bounds.midX - s/2).rounded(), y: (bounds.midY - (s + metrics.font + 2)/2).rounded(),
+        return NSRect(x: (bounds.midX - s/2).rounded(), y: (bounds.midY - (s + (showsLabel ? metrics.font + 2 : 0))/2).rounded(),
                       width: s, height: s)
     }
     var removeRect: NSRect { NSRect(x: iconRect.minX + 1, y: iconRect.minY + 1, width: 19, height: 19) }
@@ -119,8 +122,8 @@ final class TileView: Canvas {
         let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: metrics.font, weight: .medium),
                                                    .foregroundColor: NSColor.white, .paragraphStyle: p, .shadow: shadow]
         let y = icon.maxY - 1
-        (label as NSString).draw(in: NSRect(x: 3, y: y, width: bounds.width - 6, height: metrics.font + 6),
-                                 withAttributes: attrs)
+        if showsLabel { (label as NSString).draw(in: NSRect(x: 3, y: y, width: bounds.width - 6, height: metrics.font + 6),
+                                 withAttributes: attrs) }
         if jiggle && canRemove {
             NSColor(white: 0.94, alpha: 1).setFill()
             NSBezierPath(ovalIn: removeRect).fill()

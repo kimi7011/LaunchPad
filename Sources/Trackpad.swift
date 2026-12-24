@@ -1,6 +1,6 @@
 import Foundation
 
-// The optional four-finger shortcut is isolated here. Apple's MultitouchSupport
+// The optional pinch shortcut is isolated here. Apple's MultitouchSupport
 // interface is private and may change. Do not load it for users who leave it off.
 // ABI reference: https://github.com/calftrail/TrackMagic/blob/master/MultitouchSupport.h
 private typealias Device = UnsafeRawPointer
@@ -44,25 +44,24 @@ private struct TouchAPI {
 }
 
 // Touch records belong to the device thread and are valid only inside the callback.
-// Reduce a frame to four active contact positions. Ignore normal typing, mouse, and
-// one/two/three-finger input without reading their positions.
+// Discard frames outside the selected finger count and ignore inactive contacts.
 enum FrameReader {
-    static func contacts(_ data: UnsafeRawPointer?, count: Int32) -> [Contact] {
-        guard let data, (4...16).contains(count) else { return [] }
+    static func contacts(_ data: UnsafeRawPointer?, count: Int32, fingers: Set<Int> = [4]) -> [Contact] {
+        guard let data, (3...16).contains(count), Int(count) >= (fingers.min() ?? 4) else { return [] }
         var contacts: [Contact] = []
-        contacts.reserveCapacity(4)
+        contacts.reserveCapacity(5)
         for i in 0..<Int(count) {
             let p = data.advanced(by: i * 96)
             let state = p.loadUnaligned(fromByteOffset: 20, as: Int32.self)
             if state != 3 && state != 4 { continue }
-            guard contacts.count < 4 else { return [] }
+            guard contacts.count < 5 else { return [] }
             let x = p.loadUnaligned(fromByteOffset: 32, as: Float.self)
             let y = p.loadUnaligned(fromByteOffset: 36, as: Float.self)
             guard (0...1).contains(x) && (0...1).contains(y) else { return [] }
             let id = p.loadUnaligned(fromByteOffset: 16, as: Int32.self)
             contacts.append(Contact(id: id, x: x, y: y))
         }
-        return contacts.count == 4 ? contacts : []
+        return fingers.contains(contacts.count) ? contacts : []
     }
 }
 
@@ -70,13 +69,15 @@ private final class FrameRouter: @unchecked Sendable {
     static let shared = FrameRouter()
     private let lock = NSLock()
     private var detectors = [UInt: PinchDetector]()
-    private var handler: ((PinchAction) -> Void)?
+    private var fingers: Set<Int> = [4]
+    private var handler: ((PinchAction?, Float) -> Void)?
 
-    func configure(devices: [Device], handler: ((PinchAction) -> Void)?) {
+    func configure(devices: [Device], fingers: Set<Int> = [4], handler: ((PinchAction?, Float) -> Void)?) {
         lock.lock()
         defer { lock.unlock() }
+        self.fingers = fingers
         detectors.removeAll()
-        for device in devices { detectors[UInt(bitPattern: device)] = PinchDetector() }
+        for device in devices { detectors[UInt(bitPattern: device)] = PinchDetector(fingers: fingers) }
         self.handler = handler
     }
 
@@ -84,10 +85,12 @@ private final class FrameRouter: @unchecked Sendable {
         let key = UInt(bitPattern: device)
         lock.lock()
         defer { lock.unlock() }
-        guard let callback = handler, let action = detectors[key]?.consume(
-            FrameReader.contacts(data, count: count), at: time
-        ) else { return }
-        DispatchQueue.main.async { callback(action) }
+        guard let callback = handler else { return }
+        let contacts = FrameReader.contacts(data, count: count, fingers: fingers)
+        let action = detectors[key]?.consume(contacts, at: time)
+        let progress = detectors[key]?.progress ?? 0
+        guard action != nil || progress != 0 else { return }
+        DispatchQueue.main.async { callback(action, progress) }
     }
 }
 
@@ -103,7 +106,9 @@ final class Trackpad {
     private var generation: UInt = 0
     var onGesture: ((PinchAction) -> Void)?
 
-    func start() -> Bool {
+    var onProgress: ((Float) -> Void)?
+
+    func start(fingers: Set<Int> = [4]) -> Bool {
         stop()
         guard let api = TouchAPI.shared, let list = api.devices()?.takeRetainedValue() else { return false }
         retainedList = list
@@ -125,9 +130,9 @@ final class Trackpad {
         }
         guard !active.isEmpty else { retainedList = nil; return false }
         let ticket = generation
-        FrameRouter.shared.configure(devices: active) { [weak self] action in
+        FrameRouter.shared.configure(devices: active, fingers: fingers) { [weak self] action, progress in
             guard let self, self.generation == ticket else { return }
-            self.onGesture?(action)
+            if let action { self.onGesture?(action) } else { self.onProgress?(progress) }
         }
         return true
     }
