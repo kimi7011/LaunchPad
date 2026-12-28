@@ -12,10 +12,12 @@ LaunchPad  ·  macOS 14+  ·  Apple silicon / Intel
 按 ⌥ 空白鍵切換顯示。按 ⌘ , 在「啟動」可以關閉或調整以上功能。
 捏合開啟、張開收起。若內建的「App」同時出現，可在「系統設定」
 →「觸控式軌跡板」→「更多手勢」關閉「App」。手勢使用非公開介面，
-只在本機處理，系統更新可能影響相容性。
+只在本機處理，系統更新可能影響相容性。無線觸控板連上 Mac 後，
+LaunchPad 會自動重新偵測手勢。
 
-1.x 升級請手動安裝一次。可在「管理」→「從檔案匯入」選擇舊版的
-layout-v1.json。請在新版重新設定手勢和登入項目。
+從 LunchPad 1.x 首次升級會自動移轉版面與相容設定，保留舊檔。
+已有 LaunchPad 版面時，可在「管理」→「從檔案匯入」選取舊版的
+layout-v1.json。請關閉舊版登入項目，再依需要啟用新版登入項目。
 
 Quit the previous app. For all users, run Install LaunchPad.pkg and follow the
 administrator prompts. The package installs only /Applications/LaunchPad.app.
@@ -28,7 +30,10 @@ If macOS asks, allow LaunchPad in System Settings → General → Login Items &
 Extensions. Press ⌘ , to change these options in Activation.
 Pinch to open, spread to close. If Apps also opens, disable Apps under
 System Settings → Trackpad → More Gestures. This optional feature relies on a
-private macOS interface. Touch data stays on this Mac.
+private macOS interface. Touch data stays on this Mac. LaunchPad detects
+wireless trackpads automatically when they reconnect to your Mac.
 
-From 1.x, install manually once. Import layout-v1.json in Library → Import File,
-then review gesture and login settings.
+On first upgrade from LunchPad 1.x, LaunchPad copies your layout and compatible
+settings, leaving the originals intact. If you already have a LaunchPad layout,
+use Library → Import File to select the old layout-v1.json. Turn off the old
+login item and enable the new one if desired.

@@ -187,7 +187,7 @@ final class Integration: NSObject, NSWindowDelegate {
         self.toggle = toggle
         self.settings = settings
         do {
-            try startup.prepare(appURL: Bundle.main.bundleURL, hasExistingLayout: launcher?.store.snapshot.tiles.isEmpty == false)
+            try startup.prepare(appURL: Bundle.main.bundleURL, layout: launcher?.store.origin ?? .none)
         } catch {
             loginError = error.localizedDescription
             NSLog("LaunchPad login item registration failed: %@", error.localizedDescription)
@@ -327,7 +327,7 @@ final class Integration: NSObject, NSWindowDelegate {
 
     func windowDidBecomeKey(_ notification: Notification) { refreshPanel() }
 
-    // The user's choice outlives a disconnected device. Recheck on wake or when explicitly requested.
+    // Keep the gesture preference enabled while waiting for a device.
     func setPinchAvailable(_ available: Bool) {
         pinchAvailable = available
         if toggle != nil { updateMenu() }
@@ -340,7 +340,7 @@ final class Integration: NSObject, NSWindowDelegate {
         retryButton.isHidden = !unavailable
         pinchStatus.textColor = unavailable ? .systemOrange : .secondaryLabelColor
         if unavailable {
-            pinchStatus.stringValue = tr("手勢無法使用", "Gesture unavailable")
+            pinchStatus.stringValue = tr("正在自動偵測觸控板…", "Looking for a trackpad…")
         } else if pinchEnabled {
             pinchStatus.stringValue = tr("已連接觸控式軌跡板", "Trackpad connected")
         } else {

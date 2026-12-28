@@ -10,10 +10,12 @@ enum LibraryTests {
         let apps = ["a", "b", "c", "d", "e", "f"].map { name in
             AppRecord(id: name, name: name, url: URL(fileURLWithPath: "/Applications/" + name + ".app"), keywords: name)
         }
+        try lunchPadMigration(directory, apps)
         let legacy = directory.appendingPathComponent("layout-v1.json")
         let file = directory.appendingPathComponent("layout-v2.json")
         try JSONEncoder().encode(apps.map { Tile.app($0.id) }).write(to: legacy)
         let store = LayoutStore(fileURL: file)
+        precondition(store.origin == .launchPad && FileManager.default.fileExists(atPath: file.path))
         store.reconcile(apps.reversed())
         precondition(store.tiles.map(\.id) == apps.map(\.id))
         store.alias("a", name: "  小工具  ")
@@ -56,7 +58,53 @@ enum LibraryTests {
         for word in ["jisuanji", "jsj", "vsc", "qtp", "quicktimeplayer"] { precondition(search.contains(word), word) }
         precondition(apps[0].score(["xgj"], alias: "小工具") != nil)
         try databases(directory, apps)
-        print("Library, pinyin, backup and SQLite import tests passed.")
+        print("Library, LunchPad migration, pinyin, backup and SQLite import tests passed.")
+    }
+
+    static func lunchPadMigration(_ support: URL, _ apps: [AppRecord]) throws {
+        let manager = FileManager.default
+        let old = support.appendingPathComponent("LunchPad/layout-v1.json")
+        let current = support.appendingPathComponent("LaunchPad/layout-v2.json")
+        let local = support.appendingPathComponent("LaunchPad/layout-v1.json")
+        precondition(LayoutStore(fileURL: current).origin == .none)
+        try manager.createDirectory(at: old.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let data = Data("""
+        [{"id":"folder:ABC","title":"工具","appIDs":["b","offline","a"]},{"id":"c","appIDs":["c"]}]
+        """.utf8)
+        try data.write(to: old)
+        let store = LayoutStore(fileURL: current)
+        precondition(store.origin == .lunchPad)
+        store.reconcile(Array(apps.prefix(3)))
+        precondition(store.tiles.map(\.id) == ["folder:ABC", "c"] && store.tiles[0].appIDs == ["b", "a"])
+        let persisted = try JSONDecoder().decode(LayoutSnapshot.self, from: Data(contentsOf: current))
+        precondition(persisted.version == 2 && persisted.tiles[0].title == "工具")
+        precondition(persisted.tiles[0].appIDs == ["b", "offline", "a"])
+        let original = try Data(contentsOf: old)
+        precondition(original == data)
+
+        // Prefer v2, then same-folder v1. Never restore stale LunchPad data over either file.
+        try JSONEncoder().encode([Tile.app("e")]).write(to: local)
+        let existing = LayoutStore(fileURL: current)
+        precondition(existing.origin == .launchPad && existing.snapshot == persisted)
+        try manager.removeItem(at: current)
+        let sameFolder = LayoutStore(fileURL: current)
+        precondition(sameFolder.origin == .launchPad && sameFolder.snapshot.tiles == [.app("e")])
+
+        let bad = Data("invalid".utf8)
+        try bad.write(to: current)
+        let damaged = LayoutStore(fileURL: current)
+        precondition(damaged.origin == .launchPad && damaged.snapshot.tiles.isEmpty)
+        try manager.removeItem(at: current)
+        try manager.removeItem(at: local)
+        try bad.write(to: old)
+        let corrupt = LayoutStore(fileURL: current)
+        precondition(corrupt.origin == .lunchPad && corrupt.snapshot.tiles.isEmpty)
+        precondition(!manager.fileExists(atPath: current.path))
+        corrupt.reconcile(apps)
+        let files = try manager.contentsOfDirectory(atPath: old.deletingLastPathComponent().path)
+        let untouched = try Data(contentsOf: old)
+        precondition(files == ["layout-v1.json"] && untouched == bad)
+        precondition(LayoutStore(fileURL: current).snapshot.tiles == apps.map { Tile.app($0.id) })
     }
 
     static func databases(_ directory: URL, _ apps: [AppRecord]) throws {

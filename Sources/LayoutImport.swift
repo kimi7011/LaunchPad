@@ -33,7 +33,7 @@ struct LayoutReader {
         let stream = try FileHandle(forReadingFrom: url)
         defer { try? stream.close() }
         if try stream.read(upToCount: 16) != Data("SQLite format 3\0".utf8) {
-            guard (values.fileSize ?? 0) < 16_777_216 else { throw CocoaError(.fileReadTooLarge) }
+            guard (values.fileSize ?? 0) <= LayoutSnapshot.maxBytes else { throw CocoaError(.fileReadTooLarge) }
             return try LayoutSnapshot.decode(Data(contentsOf: url))
         }
         var db: OpaquePointer?

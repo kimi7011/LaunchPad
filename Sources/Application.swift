@@ -6,8 +6,16 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let updates = Updates()
     private let integration = Integration()
     private let trackpad = Trackpad()
-    private var suspended = false
-    private var retryTrackpad: DispatchWorkItem?
+    private lazy var connection = TrackpadConnection(
+        connect: { [trackpad, integration] in trackpad.start(fingers: integration.fingers) },
+        disconnect: trackpad.stop, onChange: integration.setPinchAvailable)
+    private let wakeEvents = [
+        NSWorkspace.screensDidSleepNotification: NSWorkspace.screensDidWakeNotification,
+        NSWorkspace.willSleepNotification: NSWorkspace.didWakeNotification,
+        NSWorkspace.sessionDidResignActiveNotification: NSWorkspace.sessionDidBecomeActiveNotification
+    ]
+    private var waitingFor = Set<Notification.Name>()
+    private var suspended: Bool { !waitingFor.isEmpty }
     private let launcher = Launcher(store: LayoutStore())
     private lazy var panel = LauncherPanel(launcher: launcher)
     private var showing = false
@@ -38,9 +46,8 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         integration.onPinchChange = { [weak self] enabled in
             guard let self else { return false }
             self.cancelPreview()
-            self.retryTrackpad?.cancel()
-            if enabled && !self.suspended { return self.connectTrackpad() }
-            self.trackpad.stop()
+            if enabled && !self.suspended { return self.connection.start() }
+            self.connection.stop()
             return !enabled
         }
         trackpad.onGesture = { [weak self] action in
@@ -71,13 +78,11 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let workspace = NSWorkspace.shared.notificationCenter
         workspace.addObserver(self, selector: #selector(spaceChanged),
                               name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
-        for event in [NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
-            workspace.addObserver(self, selector: #selector(suspend), name: event, object: nil)
+        for (sleep, wake) in wakeEvents {
+            workspace.addObserver(self, selector: #selector(suspend), name: sleep, object: nil)
+            workspace.addObserver(self, selector: #selector(resume), name: wake, object: nil)
         }
-        for event in [NSWorkspace.screensDidWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
-            workspace.addObserver(self, selector: #selector(resume), name: event, object: nil)
-        }
-        if integration.pinchEnabled { integration.setPinchAvailable(connectTrackpad()) }
+        if integration.pinchEnabled { integration.setPinchAvailable(connection.start()) }
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(refreshIcons), name: .NSCalendarDayChanged, object: nil)
         center.addObserver(self, selector: #selector(refreshIcons), name: NSColor.systemColorsDidChangeNotification, object: nil)
@@ -128,43 +133,27 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func spaceChanged() { dismiss(animated: false) }
 
-    @objc private func suspend() {
-        suspended = true
-        retryTrackpad?.cancel()
-        trackpad.stop()
+    @objc private func suspend(_ event: Notification) {
+        guard let wake = wakeEvents[event.name] else { return }
+        waitingFor.insert(wake)
+        connection.stop()
         dismiss(animated: false)
     }
 
-    @objc private func resume() {
-        suspended = false
-        refreshTrackpad()
-    }
-
-    // Bluetooth trackpads can connect a few seconds after the login item runs.
-    private func connectTrackpad(attempt: Int = 0) -> Bool {
-        if trackpad.start(fingers: integration.fingers) { return true }
-        if attempt < 3 { refreshTrackpad(after: Double(2 << attempt), attempt: attempt + 1) }
-        return false
-    }
-
-    private func refreshTrackpad(after delay: TimeInterval = 0.8, attempt: Int = 0) {
-        retryTrackpad?.cancel()
+    @objc private func resume(_ event: Notification) {
+        // A display may wake while another user's session is still active.
+        waitingFor.remove(event.name)
         guard !suspended, integration.pinchEnabled else { return }
-        let task = DispatchWorkItem { [weak self] in
-            guard let self, !self.suspended, self.integration.pinchEnabled else { return }
-            self.integration.setPinchAvailable(self.connectTrackpad(attempt: attempt))
-        }
-        retryTrackpad = task
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: task)
+        connection.resume()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        retryTrackpad?.cancel()
-        trackpad.stop()
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        connection.stop()
     }
 
     func applicationDidChangeScreenParameters(_ notification: Notification) {
-        refreshTrackpad()
+        connection.refresh()
         if showing { show() }
     }
 

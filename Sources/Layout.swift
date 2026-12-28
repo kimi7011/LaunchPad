@@ -19,6 +19,7 @@ struct Tile: Codable, Equatable {
 }
 
 struct LayoutSnapshot: Codable, Equatable {
+    static let maxBytes = 16_777_216
     var version = 2
     var tiles: [Tile]
     var hidden = Set<String>()
@@ -27,7 +28,7 @@ struct LayoutSnapshot: Codable, Equatable {
     var rows: Int?
 
     static func decode(_ data: Data) throws -> Self {
-        guard data.count <= 16_777_216 else { throw CocoaError(.fileReadTooLarge) }
+        guard data.count <= maxBytes else { throw CocoaError(.fileReadTooLarge) }
         let decoder = JSONDecoder()
         let result: Self
         if let legacy = try? decoder.decode([Tile].self, from: data) {
@@ -65,6 +66,10 @@ struct LayoutSnapshot: Codable, Equatable {
 /// Keep temporarily unavailable and hidden apps in the saved order. User edits operate
 /// on identifiers, never on a stale index in the saved document.
 final class LayoutStore {
+    // Startup must distinguish a 1.x upgrade from an existing 2.x profile,
+    // even when the file is empty or cannot be decoded.
+    enum Origin { case none, lunchPad, launchPad }
+    let origin: Origin
     private(set) var tiles = [Tile]()
     private(set) var snapshot = LayoutSnapshot(tiles: [])
     private var installed = Set<String>()
@@ -88,16 +93,41 @@ final class LayoutStore {
 
     init(fileURL: URL) {
         self.fileURL = fileURL
-        let legacy = fileURL.deletingLastPathComponent().appendingPathComponent("layout-v1.json")
-        let source = fileURL.lastPathComponent == "layout-v2.json" && !FileManager.default.fileExists(atPath: fileURL.path)
-            ? legacy : fileURL
-        guard FileManager.default.fileExists(atPath: source.path) else { return }
+        let directory = fileURL.deletingLastPathComponent()
+        var sources: [(url: URL, origin: Origin)] = [(fileURL, .launchPad)]
+        if fileURL.lastPathComponent == "layout-v2.json" {
+            sources.append((directory.appendingPathComponent("layout-v1.json"), .launchPad))
+            if directory.lastPathComponent == "LaunchPad" {
+                let support = directory.deletingLastPathComponent()
+                sources.append((support.appendingPathComponent("LunchPad/layout-v1.json"), .lunchPad))
+            }
+        }
+        guard let (source, origin) = sources.first(where: { FileManager.default.fileExists(atPath: $0.url.path) }) else {
+            self.origin = .none
+            return
+        }
+        self.origin = origin
         do {
+            let info = try source.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            guard info.isRegularFile == true else {
+                if source == fileURL { canWrite = false }
+                throw CocoaError(.fileReadUnsupportedScheme)
+            }
+            guard (info.fileSize ?? 0) <= LayoutSnapshot.maxBytes else {
+                throw CocoaError(.fileReadTooLarge)
+            }
             snapshot = try LayoutSnapshot.decode(Data(contentsOf: source))
+            // A scan with no newly installed apps never commits. Materialize v2
+            // now so later edits in LunchPad cannot change the migrated layout.
+            if source != fileURL { save() }
         } catch {
-            do {
-                try FileManager.default.copyItem(at: source, to: source.appendingPathExtension(UUID().uuidString + ".bak"))
-            } catch { canWrite = false }
+            // Legacy files are read-only inputs. Only the destination needs
+            // a backup before recovery is allowed to overwrite it.
+            if source == fileURL && canWrite {
+                do {
+                    try FileManager.default.copyItem(at: source, to: source.appendingPathExtension(UUID().uuidString + ".bak"))
+                } catch { canWrite = false }
+            }
             NSLog("LaunchPad could not load the layout: %@", error.localizedDescription)
         }
     }
@@ -349,6 +379,10 @@ final class LayoutStore {
         while saved.last?.isSpace == true { saved.removeLast() }
         assert(snapshot.isValid)
         refresh()
+        save()
+    }
+
+    private func save() {
         guard canWrite else { return }
         do {
             try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)

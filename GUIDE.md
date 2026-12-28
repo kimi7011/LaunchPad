@@ -10,7 +10,11 @@ LaunchPad 是獨立開發的 Swift／AppKit 啟動台，支援 macOS 14 以上�
 
 **登入設定**　按 `⌘ ,` 在「啟動」可分別關閉登入項目或手勢。升級自 2.0.0 會保留原設定。若 macOS 要求核准，請在「系統設定 → 一般 → 登入項目與延伸功能」允許 LaunchPad。程式會尊重使用者在系統設定中停用的選擇。[Apple 登入項目說明](https://developer.apple.com/documentation/servicemanagement/smappservice/status-swift.enum/requiresapproval)
 
-**從 1.x 升級**　專案更名後，1.1.0 的下載器仍會尋找舊檔名。請手動安裝一次，在「管理 → 從檔案匯入」選擇舊版資料夾中的 `layout-v1.json`，再確認手勢、快速鍵與登入項目。舊版 App 和設定不會自動移除。
+**從 LunchPad 1.x 升級**　2.0.2 起提供舊檔名的相容下載。若使用 `/Applications/LunchPad.app` 1.1.0，可在舊版選「檢查更新」。若舊版裝在其他位置、沒有更新功能或下載失敗，請打開新版 DMG，執行 `Install LaunchPad.pkg` 或拖曳 `LaunchPad.app`。
+
+首次升級會從 `~/Library/Application Support/LunchPad/layout-v1.json` 讀取排列與檔案夾，並沿用格線、快速鍵、螢幕角落、Dock 與選單列圖像、手勢及自動檢查更新的設定。原本只用四指捏合的使用者仍使用四指。已有 LaunchPad 版面時會優先保留，想改用舊版排列可在「管理 → 從檔案匯入」選取舊檔。
+
+舊版 App、版面和偏好設定都會保留。登入項目需分開設定，請關閉 LunchPad 的登入項目並結束舊版，再依需要於 LaunchPad 的「啟動」開啟登入時自動啟動，以免兩版同時接收手勢或占用快速鍵。
 
 **簽章**　公開版本使用臨時 App 簽章，安裝包未簽署，未經 Apple 公證。macOS 可能會阻擋開啟。下載頁提供 SHA-256 供核對，也可以自行建置。
 
@@ -22,7 +26,9 @@ LaunchPad 是獨立開發的 Swift／AppKit 啟動台，支援 macOS 14 以上�
 
 若同時出現內建的「App」，可在「系統設定 → 觸控式軌跡板 → 更多手勢」關閉「App」，保留「顯示桌面」。也能選不同的手指數量。這些系統選項由使用者控制。[Apple 手勢設定說明](https://support.apple.com/zh-tw/guide/mac-help/mh35869/mac)
 
-全域手勢使用非公開的 `MultitouchSupport` 介面。觸控資料只在本機記憶體中處理。系統更新可能影響相容性。啟動時若未偵測到觸控板，會再嘗試三次。稍後連接可在設定按「重試」。[手勢實作](Sources/Trackpad.swift) · [觸控資料格式參考](https://github.com/calftrail/TrackMagic/blob/master/MultitouchSupport.h)
+啟用手勢後，LaunchPad 會在 macOS 偵測到觸控板連接或移除時更新裝置清單。無線觸控板可在登入後才開機，斷線後由 macOS 重新連接即可恢復手勢。未偵測到裝置時，會先間隔 2、4、8 秒重試，接著每分鐘檢查一次。關閉手勢、休眠或切換至其他使用者時會停止偵測。也可在「啟動」按「重試」立即檢查。
+
+全域手勢使用非公開的 `MultitouchSupport` 介面。觸控資料只在本機記憶體中處理。系統更新可能影響相容性。[手勢實作](Sources/Trackpad.swift) · [裝置偵測](Sources/TrackpadConnection.swift) · [觸控資料格式參考](https://github.com/calftrail/TrackMagic/blob/master/MultitouchSupport.h)
 
 | 操作 | 方法 |
 | --- | --- |
@@ -67,9 +73,12 @@ LaunchPad 是獨立開發的 Swift／AppKit 啟動台，支援 macOS 14 以上�
 ./Scripts/test.sh
 ./Scripts/build.sh
 ./Scripts/package.sh
+./Scripts/test-package.sh
 ./Scripts/source.sh
 ```
 
-測試使用暫存排列，另會讀取本機 App 清單。損毀檔案復原測試會產生一次預期的讀取錯誤訊息。`./Scripts/test.sh --preview` 會在 `build/` 產生本機畫面，這些圖片不會進入發行檔。通用 App 位於 `build/`，DMG 與原始碼 ZIP 位於 `dist/`。有開發者憑證時，可設定 `APP_SIGN_IDENTITY`、`PKG_SIGN_IDENTITY` 和 `NOTARY_PROFILE` 進行簽署及公證。
+測試使用暫存版面和偏好設定，另會讀取本機 App 清單。損毀檔案復原測試會產生預期的讀取錯誤訊息。重連測試模擬裝置事件與時間。`./Scripts/test.sh --preview` 會在 `build/` 產生本機畫面，這些圖片不會進入發行檔。通用 App 位於 `build/`，DMG 與原始碼 ZIP 位於 `dist/`。有開發者憑證時，可設定 `APP_SIGN_IDENTITY`、`PKG_SIGN_IDENTITY` 和 `NOTARY_PROFILE` 進行簽署及公證。
+
+**發行相容版本**　請將 `LaunchPad-<版本>.dmg`、`LunchPad-<版本>.dmg` 及各自的 `.sha256` 一併上傳到同一個 `v<版本>` GitHub Release，並保留舊儲存庫網址的轉址。兩個 DMG 內容相同，內含供 1.1.0 開啟的隱藏安裝包 `Install LunchPad.pkg`。`test-package.sh` 會核對檔名、雜湊、安裝包內容與 App 簽章，不會安裝 App。
 
 原始碼採 [MIT 授權](LICENSE)。功能設計參考 [LaunchOS 功能頁](https://launchosapp.com/zh-TW/features/)，版面讀取參考 [LaunchNext 資料結構](https://github.com/RoversX/LaunchNext/blob/main/LaunchNext/AppStore.swift)。本專案與 Apple、LaunchOS 或 LaunchNext 無隸屬關係。

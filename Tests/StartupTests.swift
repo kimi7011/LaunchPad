@@ -22,8 +22,12 @@ struct StartupTests {
 
     static func main() throws {
         let suite = "LaunchPad.StartupTests." + UUID().uuidString
+        let legacy = suite + ".legacy"
         let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            defaults.removePersistentDomain(forName: legacy)
+        }
         let installed = URL(fileURLWithPath: "/Applications/LaunchPad.app")
         let local = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications/LaunchPad.app")
         let image = URL(fileURLWithPath: "/Volumes/LaunchPad/LaunchPad.app")
@@ -38,7 +42,7 @@ struct StartupTests {
         }
         func launch(_ service: LoginItem, _ url: URL, existing: Bool = false) throws -> Startup {
             let startup = Startup(defaults: defaults, service: service)
-            try startup.prepare(appURL: url, hasExistingLayout: existing)
+            try startup.prepare(appURL: url, layout: existing ? .launchPad : .none, legacyDomain: legacy)
             return startup
         }
 
@@ -97,6 +101,59 @@ struct StartupTests {
         defaults.set(Date(), forKey: "lastChecked")
         let existing = try launch(returning, installed)
         precondition(!existing.pinchEnabled && returning.registrations == 0)
-        print("Fresh installs, first login registration, opt-outs, previews and upgrades passed.")
+
+        let old: [String: Any] = ["columns": 9, "rows": 4, "hotCorner": 3, "shortcut": 5,
+                                  "hideDockIcon": true, "hideMenuBarIcon": false, "fourFingerPinch": true,
+                                  "disableUpdateChecks": true, "lastChecked": Date(), "skippedVersion": "2.0.2",
+                                  "folders": ["/tmp"], "initialLoginRegistrationPending": true]
+        defaults.setPersistentDomain(old, forName: legacy)
+        let service = fresh()
+        let migrated = try launch(service, installed)
+        precondition(migrated.pinchEnabled && defaults.integer(forKey: "fingers") == 3)
+        precondition(service.registrations == 0 && service.removals == 0)
+        precondition(defaults.integer(forKey: "shortcut") == 6 && defaults.integer(forKey: "hotCorner") == 3)
+        precondition(defaults.integer(forKey: "columns") == 9 && defaults.integer(forKey: "rows") == 4)
+        precondition(defaults.bool(forKey: "hideDockIcon") && !defaults.bool(forKey: "hideMenuBarIcon"))
+        precondition(defaults.bool(forKey: "disableUpdateChecks"))
+        for key in ["fourFingerPinch", "lastChecked", "skippedVersion", "folders"] {
+            precondition(defaults.object(forKey: key) == nil)
+        }
+        migrated.pinchEnabled = false
+        defaults.set(7, forKey: "columns")
+        _ = try launch(service, installed)
+        precondition(!migrated.pinchEnabled && defaults.integer(forKey: "columns") == 7)
+        precondition(defaults.persistentDomain(forName: legacy)?["columns"] as? Int == 9)
+
+        // Existing 2.0.0 and 2.0.1 users keep their own explicit and implicit settings.
+        let current = fresh()
+        let currentSetup = try launch(current, installed, existing: true)
+        precondition(!currentSetup.pinchEnabled && defaults.object(forKey: "columns") == nil)
+        let prior = fresh()
+        defaults.set(false, forKey: "initialLoginRegistrationPending")
+        let priorSetup = try launch(prior, installed)
+        precondition(priorSetup.pinchEnabled && defaults.object(forKey: "fingers") == nil)
+        precondition(defaults.object(forKey: "shortcut") == nil && prior.registrations == 0)
+        let custom = fresh()
+        defaults.set(5, forKey: "shortcut")
+        _ = try launch(custom, installed)
+        precondition(defaults.integer(forKey: "shortcut") == 5 && custom.registrations == 0)
+
+        defaults.setPersistentDomain(["columns": 1, "rows": 99, "hotCorner": -1, "shortcut": 4,
+                                      "fourFingerPinch": false], forName: legacy)
+        let optedOut = fresh()
+        let disabled = try launch(optedOut, installed)
+        precondition(!disabled.pinchEnabled && optedOut.registrations == 0)
+        precondition(defaults.integer(forKey: "shortcut") == 4)
+        for key in ["columns", "rows", "hotCorner"] { precondition(defaults.object(forKey: key) == nil) }
+
+        defaults.setPersistentDomain(["NSWindow Frame SomeWindow": "ignored"], forName: legacy)
+        let unrelated = fresh()
+        _ = try launch(unrelated, installed)
+        precondition(unrelated.registrations == 1)
+        let layoutOnly = fresh()
+        let user = Startup(defaults: defaults, service: layoutOnly)
+        try user.prepare(appURL: installed, layout: .lunchPad, legacyDomain: legacy)
+        precondition(!user.pinchEnabled && layoutOnly.registrations == 0)
+        print("Fresh installs, login registration, opt-outs, and 1.x/2.x preference upgrades passed.")
     }
 }

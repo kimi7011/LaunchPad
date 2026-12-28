@@ -30,14 +30,42 @@ struct Startup {
         }
     }
 
-    func prepare(appURL: URL, hasExistingLayout: Bool) throws {
+    private func preparePreferences(layout: LayoutStore.Origin, legacyDomain: String) {
+        let ranges = ["columns": 5...9, "rows": 4...7, "hotCorner": 0...4, "shortcut": 0...5]
+        let switches = ["hideDockIcon", "hideMenuBarIcon", "disableUpdateChecks"]
+        let sharedKeys = Set(ranges.keys).union(switches).union(["lastChecked", "skippedVersion"])
+        let currentKeys = sharedKeys.union(["closed", "pinchEnabled", "fingers"])
+        if layout == .launchPad || currentKeys.contains(where: { defaults.object(forKey: $0) != nil }) {
+            // 2.0.0 didn't store a preference when login or pinch was off.
+            if defaults.object(forKey: "pinchEnabled") == nil { pinchEnabled = false }
+            defaults.set(false, forKey: pendingKey)
+            return
+        }
+
+        // Only import known 1.x settings. Ignore system defaults, update state
+        // and the old app's login registration.
+        let old = defaults.persistentDomain(forName: legacyDomain) ?? [:]
+        guard layout == .lunchPad || !sharedKeys.union(["fourFingerPinch"]).isDisjoint(with: old.keys) else {
+            defaults.set(true, forKey: pendingKey) // New install.
+            return
+        }
+        for (key, range) in ranges {
+            guard let value = old[key] as? Int, range.contains(value) else { continue }
+            // 2.x inserted Custom before Off.
+            defaults.set(key == "shortcut" && value == 5 ? 6 : value, forKey: key)
+        }
+        for key in switches {
+            if let value = old[key] as? Bool { defaults.set(value, forKey: key) }
+        }
+        pinchEnabled = old["fourFingerPinch"] as? Bool ?? false
+        if pinchEnabled { defaults.set(3, forKey: "fingers") } // Four fingers only.
+        defaults.set(false, forKey: pendingKey)
+    }
+
+    func prepare(appURL: URL, layout: LayoutStore.Origin,
+                 legacyDomain: String = "io.github.lunchpad.LunchPad") throws {
         if defaults.object(forKey: pendingKey) == nil {
-            // 2.0.0 did not store a preference when login was off. Preserve
-            // that state and the older gesture default when upgrading.
-            let upgrade = hasExistingLayout || ["lastChecked", "closed", "disableUpdateChecks", "pinchEnabled"]
-                .contains { defaults.object(forKey: $0) != nil }
-            if upgrade && defaults.object(forKey: "pinchEnabled") == nil { pinchEnabled = false }
-            defaults.set(!upgrade, forKey: pendingKey)
+            preparePreferences(layout: layout, legacyDomain: legacyDomain)
         }
         guard defaults.bool(forKey: pendingKey) else { return }
         switch service.status {

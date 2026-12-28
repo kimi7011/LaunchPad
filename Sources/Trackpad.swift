@@ -102,6 +102,7 @@ private let readFrame: FrameHandler = { device, data, count, time, _ in
 final class Trackpad {
     private var retainedList: CFArray?
     private var active: [Device] = []
+    private var activeFingers = Set<Int>()
     private var started = Set<Device>()
     private var generation: UInt = 0
     var onGesture: ((PinchAction) -> Void)?
@@ -109,15 +110,28 @@ final class Trackpad {
     var onProgress: ((Float) -> Void)?
 
     func start(fingers: Set<Int> = [4]) -> Bool {
-        stop()
-        guard let api = TouchAPI.shared, let list = api.devices()?.takeRetainedValue() else { return false }
-        retainedList = list
+        guard let api = TouchAPI.shared, let list = api.devices()?.takeRetainedValue() else {
+            stop()
+            return false
+        }
+        var candidates: [Device] = []
         for index in 0..<CFArrayGetCount(list) {
-            guard let device = CFArrayGetValueAtIndex(list, index), !active.contains(device) else { continue }
+            guard let device = CFArrayGetValueAtIndex(list, index), !candidates.contains(device) else { continue }
             var width: Int32 = 0, height: Int32 = 0
             // Reject small or narrow input surfaces such as mice and Touch Bars.
             guard api.dimensions(device, &width, &height) == 0,
                   width > 6500, height > 4000 else { continue }
+            candidates.append(device)
+        }
+        // A second scan while a wireless pad settles should not reset a gesture
+        // already in progress on an unchanged device.
+        if !active.isEmpty, activeFingers == fingers, Set(active) == Set(candidates),
+           active.allSatisfy(api.running) { return true }
+
+        stop()
+        retainedList = list
+        activeFingers = fingers
+        for device in candidates {
             api.subscribe(device, readFrame)
             if !api.running(device) {
                 guard api.start(device, 0) == 0 else {
