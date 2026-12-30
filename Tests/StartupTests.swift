@@ -102,6 +102,26 @@ struct StartupTests {
         let existing = try launch(returning, installed)
         precondition(!existing.pinchEnabled && returning.registrations == 0)
 
+        // The old icon setting alone can identify a returning 2.0.0 user.
+        let early = fresh()
+        defaults.set(true, forKey: "rocket")
+        let upgraded = try launch(early, installed)
+        precondition(!upgraded.pinchEnabled && early.registrations == 0)
+        precondition(defaults.object(forKey: "rocket") == nil)
+
+        // Upgrades must retire the icon override even after first-run setup finished.
+        for enabled in [true, false] {
+            let previous = fresh()
+            defaults.set(false, forKey: "initialLoginRegistrationPending")
+            defaults.set(enabled, forKey: "rocket")
+            defaults.set(true, forKey: "hideDockIcon")
+            defaults.set(true, forKey: "recentDock")
+            _ = try launch(previous, installed, existing: true)
+            precondition(defaults.object(forKey: "rocket") == nil, "Obsolete Dock icon preference survived upgrade")
+            precondition(defaults.bool(forKey: "hideDockIcon") && defaults.bool(forKey: "recentDock"))
+            precondition(previous.registrations == 0 && previous.removals == 0)
+        }
+
         let old: [String: Any] = ["columns": 9, "rows": 4, "hotCorner": 3, "shortcut": 5,
                                   "hideDockIcon": true, "hideMenuBarIcon": false, "fourFingerPinch": true,
                                   "disableUpdateChecks": true, "lastChecked": Date(), "skippedVersion": "2.0.2",

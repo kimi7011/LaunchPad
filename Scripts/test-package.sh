@@ -3,19 +3,19 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 version="$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)"
-current="LaunchPad-$version.dmg"
+image="LaunchPad-$version.dmg"
 legacy="LunchPad-$version.dmg"
 cd dist
-for image in "$current" "$legacy"; do
-    if [[ ! -f "$image" || -L "$image" || $(stat -f %z "$image") -gt 100000000 ]]; then
-        echo "Invalid release asset: $image" >&2
-        exit 1
-    fi
-    shasum -a 256 "$image" | diff -u "$image.sha256" -
-done
-cmp "$current" "$legacy"
+if [[ ! -f "$image" || -L "$image" || $(stat -f %z "$image") -gt 100000000 ]]; then
+    echo "Invalid release asset: $image" >&2
+    exit 1
+fi
+if [[ -e "$legacy" || -e "$legacy.sha256" ]]; then
+    echo "Unexpected duplicate LunchPad release files for $version" >&2
+    exit 1
+fi
+shasum -a 256 "$image" | diff -u "$image.sha256" -
 
-# Follow the same mount and package lookup as LunchPad 1.1.0.
 work="$(mktemp -d "${TMPDIR:-/tmp}/LaunchPad-package.XXXXXX")"
 volume="$work/volume"
 cleanup() {
@@ -23,9 +23,12 @@ cleanup() {
     rm -rf "$work"
 }
 trap cleanup EXIT
-hdiutil attach -quiet -readonly -nobrowse -mountpoint "$volume" "$legacy"
-pkg="$volume/Install LunchPad.pkg"
-cmp "$volume/Install LaunchPad.pkg" "$pkg"
+hdiutil attach -quiet -readonly -nobrowse -mountpoint "$volume" "$image"
+pkg="$volume/Install LaunchPad.pkg"
+if [[ -e "$volume/Install LunchPad.pkg" ]]; then
+    echo "Unexpected duplicate installer in $image" >&2
+    exit 1
+fi
 /usr/sbin/installer -pkginfo -pkg "$pkg"
 pkgutil --expand-full "$pkg" "$work/check"
 payload="$work/check/LaunchPad.pkg/Payload/LaunchPad.app"
@@ -35,4 +38,4 @@ if [[ "$(plutil -extract CFBundleShortVersionString raw "$payload/Contents/Info.
 fi
 codesign --verify --strict --all-architectures "$payload"
 diff -qr "$volume/LaunchPad.app" "$payload"
-echo "Verified LaunchPad and LunchPad downloads and installers for $version"
+echo "Verified the LaunchPad download and installer for $version"

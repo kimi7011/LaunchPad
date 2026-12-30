@@ -15,7 +15,6 @@ version="$(plutil -extract CFBundleShortVersionString raw "$info")"
 minimum="$(plutil -extract LSMinimumSystemVersion raw "$info")"
 identifier="$(plutil -extract CFBundleIdentifier raw "$info")"
 name="LaunchPad-$version.dmg"
-legacy="LunchPad-$version.dmg"
 
 mkdir -p dist
 work="$(mktemp -d "$PWD/build/package.XXXXXX")"
@@ -75,10 +74,6 @@ payload="$work/check/LaunchPad.pkg/Payload/LaunchPad.app"
 codesign --verify --strict --all-architectures "$payload"
 diff -qr "$app" "$payload"
 
-# The 1.1.0 updater opens this exact path. Keep the extra installer out
-# of Finder and copy it only after signing and stapling are complete.
-ditto "$pkg" "$image/Install LunchPad.pkg"
-chflags hidden "$image/Install LunchPad.pkg"
 ditto "$app" "$image/LaunchPad.app"
 ln -s /Applications "$image/Applications"
 guide="$image/安裝說明 – Install.txt"
@@ -113,13 +108,6 @@ if [[ -n "${NOTARY_PROFILE:-}" ]]; then
     notarize "$dmg" "$dmg"
 fi
 hdiutil verify -quiet "$dmg"
-# Publish both as regular GitHub release assets for the two updater names.
-cp "$dmg" "$work/$legacy"
-(
-    cd "$work"
-    for asset in "$name" "$legacy"; do
-        shasum -a 256 "$asset" > "$asset.sha256"
-    done
-)
-mv "$dmg" "$dmg.sha256" "$work/$legacy" "$work/$legacy.sha256" dist/
-echo "Built dist/$name and dist/$legacy"
+(cd "$work" && shasum -a 256 "$name" > "$name.sha256")
+mv "$dmg" "$dmg.sha256" dist/
+echo "Built dist/$name"

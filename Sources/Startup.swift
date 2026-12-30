@@ -34,7 +34,7 @@ struct Startup {
         let ranges = ["columns": 5...9, "rows": 4...7, "hotCorner": 0...4, "shortcut": 0...5]
         let switches = ["hideDockIcon", "hideMenuBarIcon", "disableUpdateChecks"]
         let sharedKeys = Set(ranges.keys).union(switches).union(["lastChecked", "skippedVersion"])
-        let currentKeys = sharedKeys.union(["closed", "pinchEnabled", "fingers"])
+        let currentKeys = sharedKeys.union(["closed", "pinchEnabled", "fingers", "rocket"])
         if layout == .launchPad || currentKeys.contains(where: { defaults.object(forKey: $0) != nil }) {
             // 2.0.0 didn't store a preference when login or pinch was off.
             if defaults.object(forKey: "pinchEnabled") == nil { pinchEnabled = false }
@@ -67,6 +67,8 @@ struct Startup {
         if defaults.object(forKey: pendingKey) == nil {
             preparePreferences(layout: layout, legacyDomain: legacyDomain)
         }
+        // Retire the Dock override only after checking for an existing 2.0.0 install.
+        defaults.removeObject(forKey: "rocket")
         guard defaults.bool(forKey: pendingKey) else { return }
         switch service.status {
         case .enabled, .requiresApproval:

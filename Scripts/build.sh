@@ -18,7 +18,8 @@ cp -X build/AppIcon.icns "$bundle/Contents/Resources/AppIcon.icns"
 cp -X LICENSE "$bundle/Contents/Resources/LICENSE"
 
 sdk="$(xcrun --sdk macosx --show-sdk-path)"
-for arch in arm64 x86_64; do
+architectures=(arm64 x86_64)
+for arch in "${architectures[@]}"; do
     echo "Compiling LaunchPad for $arch"
     xcrun swiftc -sdk "$sdk" -target "$arch-apple-macosx$minimum" \
         -swift-version 5 -parse-as-library -module-name LaunchPad \
@@ -26,7 +27,10 @@ for arch in arm64 x86_64; do
 done
 binary="$bundle/Contents/MacOS/LaunchPad"
 xcrun lipo -create "$work/arm64" "$work/x86_64" -output "$binary"
-xcrun lipo "$binary" -verify_arch arm64 x86_64
+# Some Command Line Tools versions parse the second architecture as another file.
+for arch in "${architectures[@]}"; do
+    xcrun lipo "$binary" -verify_arch "$arch"
+done
 
 if [[ -n "${APP_SIGN_IDENTITY:-}" ]]; then
     codesign --force --sign "$APP_SIGN_IDENTITY" --timestamp --options runtime "$bundle"

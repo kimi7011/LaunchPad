@@ -129,7 +129,6 @@ final class Integration: NSObject, NSWindowDelegate {
     private let delayField = NSTextField()
     private let hiddenButton = NSButton()
     private let foldersButton = NSButton()
-    private let defaultIcon = NSApp.applicationIconImage
     private var customIndex: Int { shortcut.choices.count - 1 }
     private let shortcut = GlobalShortcut()
     private var toggle: (() -> Void)?
@@ -196,7 +195,6 @@ final class Integration: NSObject, NSWindowDelegate {
            let name = defaults.string(forKey: "shortcutTitle") {
             shortcut.choices[customIndex] = .init(title: name, key: key, modifiers: defaults.integer(forKey: "shortcutModifiers"))
         }
-        applyIcon()
         shortcut.action = { [weak self] in self?.toggleLauncher() }
         shortcutConflict = !shortcut.select(shortcutIndex)
         let policy: NSApplication.ActivationPolicy = showDock ? .regular : .accessory
@@ -534,10 +532,6 @@ final class Integration: NSObject, NSWindowDelegate {
         }
     }
 
-    private func applyIcon() {
-        NSApp.applicationIconImage = defaults.bool(forKey: "rocket") ? AppIcons.rocket() : defaultIcon
-    }
-
     @objc private func changeSection(_ control: NSSegmentedControl) {
         for (i, section) in sections.enumerated() { section.isHidden = i != control.selectedSegment }
     }
@@ -549,7 +543,6 @@ final class Integration: NSObject, NSWindowDelegate {
         else { defaults.set(sender.integerValue, forKey: key) }
         switch key {
         case "fingers": if pinchEnabled { retryPinch() }
-        case "rocket": applyIcon()
         case "order": launcher?.changeOrder(AppOrder(rawValue: defaults.integer(forKey: key)) ?? .manual)
         case "freePlacement":
             if defaults.bool(forKey: key) { launcher?.changeOrder(.manual) }
@@ -734,17 +727,9 @@ final class Integration: NSObject, NSWindowDelegate {
         slider("blur", tr("桌布模糊", "Wallpaper blur"), 40)
         slider("glassStrength", tr("玻璃強度", "Glass strength"), 100)
         separator()
-        heading(tr("圖像與名稱", "Icons and labels"))
+        heading(tr("名稱", "Labels"))
         toggle("hideAppLabels", tr("隱藏 App 名稱", "Hide app names"))
         toggle("hideFolderLabels", tr("隱藏檔案夾名稱", "Hide folder names"))
-        toggle("rocket", tr("Dock 使用火箭圖像", "Rocket icon in Dock"))
-        separator()
-        heading(tr("預覽", "Preview"))
-        let sample = NSImageView(image: AppIcons.rocket())
-        sample.imageScaling = .scaleProportionallyUpOrDown
-        sample.widthAnchor.constraint(equalToConstant: 80).isActive = true
-        sample.heightAnchor.constraint(equalToConstant: 80).isActive = true
-        row(NSTextField(labelWithString: tr("火箭樣式", "Rocket style")), sample)
         stack = sections[3]
         heading(tr("App 管理", "App management"))
         option("order", tr("排序方式", "Sort by"), AppOrder.allCases.map(\.title))

@@ -22,16 +22,15 @@ struct UpdateTests {
         }
         let old = Release.Asset(name: "LunchPad-2.0.2.dmg", digest: hash, size: 3)
         let new = Release.Asset(name: "LaunchPad-2.0.2.dmg", digest: hash, size: 3)
-        let legacy = release([old])
-        precondition(legacy.filename == old.name && legacy.url.lastPathComponent == old.name)
-        precondition(legacy.verifies(Data("abc".utf8)) && !legacy.verifies(Data("abd".utf8)))
+        precondition(release([old]).asset == nil, "The updater must require a LaunchPad DMG")
+        precondition(release([new]).verifies(Data("abc".utf8)))
         precondition(release([old, new]).url.lastPathComponent == new.name)
-        for invalid in [Release.Asset(name: old.name, digest: nil, size: 3),
-                        .init(name: old.name, digest: "sha256:bad", size: 3),
-                        .init(name: old.name, digest: hash, size: 100_000_001),
-                        .init(name: old.name, digest: hash, size: 0),
-                        .init(name: "../" + old.name, digest: hash, size: 3),
-                        .init(name: "LunchPad-2.0.1.dmg", digest: hash, size: 3)] {
+        for invalid in [Release.Asset(name: new.name, digest: nil, size: 3),
+                        .init(name: new.name, digest: "sha256:bad", size: 3),
+                        .init(name: new.name, digest: hash, size: 100_000_001),
+                        .init(name: new.name, digest: hash, size: 0),
+                        .init(name: "../" + new.name, digest: hash, size: 3),
+                        .init(name: "LaunchPad-2.0.1.dmg", digest: hash, size: 3)] {
             precondition(release([invalid]).asset == nil)
         }
         let bad = Release.Asset(name: new.name, digest: nil, size: 3)
@@ -44,9 +43,9 @@ struct UpdateTests {
         let previous = dir.appendingPathComponent("Install LunchPad.pkg")
         precondition(Updates.installer(in: dir) == nil)
         try Data().write(to: previous)
-        precondition(Updates.installer(in: dir) == previous)
+        precondition(Updates.installer(in: dir) == nil)
         try Data().write(to: pkg)
         precondition(Updates.installer(in: dir) == pkg)
-        print("Release selection, digest checks and installer compatibility passed.")
+        print("Release selection, digest checks and LaunchPad installer lookup passed.")
     }
 }

@@ -15,14 +15,10 @@ struct Release: Decodable {
     static let project = "https://github.com/kimi7011/LaunchPad"
     static let feed = URL(string: "https://api.github.com/repos/kimi7011/LaunchPad/releases?per_page=30")!
     var version: String { String(tag_name.dropFirst()) }
-    private var currentName: String { "LaunchPad-\(version).dmg" }
-    var filename: String { asset?.name ?? currentName }
+    var filename: String { "LaunchPad-\(version).dmg" }
     var url: URL { URL(string: "\(Self.project)/releases/download/\(tag_name)/\(filename)")! }
     var asset: Asset? {
-        // Prefer the current name regardless of upload order. Only consider
-        // the old name if the current file is absent, never after a failed check.
-        let current = assets.first { $0.name == currentName }
-        guard let file = current ?? assets.first(where: { $0.name == "LunchPad-\(version).dmg" }),
+        guard let file = assets.first(where: { $0.name == filename }),
               (1...100_000_000).contains(file.size), let digest = file.digest,
               digest.wholeMatch(of: try! Regex(#"sha256:[0-9a-f]{64}"#)) != nil else { return nil }
         return file
@@ -160,11 +156,8 @@ final class Updates: NSObject {
     }
 
     nonisolated static func installer(in mount: URL) -> URL? {
-        for name in ["Install LaunchPad.pkg", "Install LunchPad.pkg"] {
-            let url = mount.appendingPathComponent(name)
-            if (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true { return url }
-        }
-        return nil
+        let url = mount.appendingPathComponent("Install LaunchPad.pkg")
+        return (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true ? url : nil
     }
 
     nonisolated static func prepare(_ release: Release) async throws -> URL {

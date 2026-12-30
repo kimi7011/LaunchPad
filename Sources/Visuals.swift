@@ -330,36 +330,3 @@ extension AppIcons {
         }
     }
 }
-
-extension AppIcons {
-    static func rocket() -> NSImage {
-        NSImage(size: NSSize(width: 512, height: 512), flipped: false) { _ in
-            let tile = NSBezierPath(roundedRect: NSRect(x: 48, y: 48, width: 416, height: 416), xRadius: 98, yRadius: 98)
-            NSGradient(colors: [.systemTeal, .systemBlue, .systemIndigo])?.draw(in: tile, angle: -63)
-            let transform = NSAffineTransform()
-            transform.translateX(by: 256, yBy: 250)
-            transform.rotate(byDegrees: -36)
-            transform.concat()
-            let body = NSBezierPath()
-            body.move(to: NSPoint(x: 0, y: 182))
-            body.curve(to: NSPoint(x: 56, y: -15), controlPoint1: NSPoint(x: 43, y: 135), controlPoint2: NSPoint(x: 80, y: 65))
-            for (x, y) in [(102,-64), (102,-120), (45,-75), (-45,-75), (-102,-120), (-102,-64), (-56,-15)] {
-                body.line(to: NSPoint(x: x, y: y))
-            }
-            body.curve(to: NSPoint(x: 0, y: 182), controlPoint1: NSPoint(x: -80, y: 65), controlPoint2: NSPoint(x: -43, y: 135))
-            body.close()
-            body.appendOval(in: NSRect(x: -28, y: 24, width: 56, height: 56))
-            body.windingRule = .evenOdd
-            NSColor.white.setFill()
-            body.fill()
-            let flame = NSBezierPath()
-            flame.move(to: NSPoint(x: -26, y: -91))
-            flame.line(to: NSPoint(x: 26, y: -91))
-            flame.line(to: NSPoint(x: 0, y: -165))
-            flame.close()
-            NSColor.systemYellow.setFill()
-            flame.fill()
-            return true
-        }
-    }
-}
